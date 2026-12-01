@@ -1127,48 +1127,66 @@ doesn't move back and forth between them. Without `LIGHT_AUTO` it reads on its r
 (byte 2).
 
 **Object detection** (`LIGHT_REFLECT`) is synchronous detection on its reflection range
-(byte 3), whatever range it reads its background on. Each scan it reads the reflection
-range with its LEDs as it set them the scan before, then sets them for the next scan
-(`light_reflect_take`): all off, then one on, then all off, and so on. The outputs run
-after the inputs in a scan, so an LED has been on or off for about a scan (10 ms) when
-it is read. A **burst** is an off reading, an on reading and the next off reading,
-which also starts the next burst: its reflection is the on reading less the mean of
-the two offs. Daylight is in all three and drops out, and so does the 100 Hz flicker
-of lamps on 50 Hz mains: the scans are 10 ms apart, so each reading meets the flicker
-at the same point. An LED's **bursts** (byte 26) are averaged into its reflection, in
-µA through its reflection range's load. With only its LED, a burst is every 20 ms: 4
-bursts are a reading every 80 ms. Something too close or too bright can take the on
-reading to the top: pick a less sensitive reflection range.
+(byte 3), whatever range it reads its background on. Each scan it measures in, it first
+switches to the reflection range, waits its settle time and reads, at the same moment
+of every scan and after the same switch from its background range: its readings are
+exactly 10 ms apart and alike but for its LEDs. It reads with its LEDs as it set them
+before; it sets them for **phases of two scans** (`light_reflect_take`): all off for
+two, one on for two, all off for two, and so on. The outputs run after the inputs in a
+scan, so an LED has been on or off for at least a scan (10 ms) when it is read.
+
+A phase's two readings are added into a **pair** (`light_pair_take`). A **burst** is an
+off pair, an on pair and the next off pair, which also starts the next burst: its
+reflection is the on pair's mean less the mean of the two off pairs'. What else is in
+the light drops out:
+
+- **Daylight**, and anything slow, is in all three.
+- **50 Hz** (from lamps, or hum) is half a cycle on from one reading of a pair to the
+  other, 10 ms later, so it cancels within each pair.
+- **100 Hz** (the flicker of lamps on 50 Hz mains) is a whole cycle on from one reading
+  to the next, so every reading meets it at the same point, and the pairs are alike.
+
+The mains is rarely exactly 50 Hz, so the readings slide slowly along the flicker:
+without the pairs, that showed as a slow wave in the reflections. An LED's **bursts**
+(byte 26) are averaged into its reflection, in µA through its reflection range's load.
+With only its LED, a burst is every 4 scans (40 ms): 4 bursts are a reading every
+160 ms. Something too close or too bright can take the on readings to the top: pick a
+less sensitive reflection range.
 
 **An object is there** while its reflection is at least its **minimum** (bytes 27–30,
 in µA).
 
 **Its pace** (bytes 31–32, `light_pace_measure`, `light_pace_rest`). With 0, one
-reflection reading follows another, so its LED flashes every other scan. With a time,
+reflection reading follows another, so its LED is on two scans in four. With a time,
 a reading starts that often (to the scan): it flashes its bursts, then rests with its
 LEDs off until the next is due, reading only its background, every scan, without
-switching to the reflection range. With 1 burst and 2000 ms, its LED is on for one scan
-(10 ms) every 2 s. A reading is in once its last LED's is: with directional detection
+switching to the reflection range. With 1 burst and 2000 ms, its LED is on for two
+scans (20 ms) every 2 s. A reading is in once its last LED's is: with directional detection
 and an object, the right LED's. A time shorter than a reading takes is the same as 0.
 Its reflections, direction and whether there is an object hold between readings.
 
 **Directional detection** (`LIGHT_DIRECTION`) costs nothing while there is no object.
 Once there is one, its LEDs take turns: its LED, the left one, the right one, each
-between off scans, so each LED's burst is every 60 ms: with 4 bursts, every 240 ms.
+each for two scans between two off scans, so each LED's burst is every 12 scans
+(120 ms): with 4 bursts, every 480 ms.
 Its **direction** is (right − left) / (right + left), from −1 when only the left LED's
 light comes back to 1 when only the right one's does (`light_direction`): it doesn't
 depend on how near or shiny the object is. It is 0 while neither reaches the minimum.
 When the object goes, left, right and direction go to 0, and only its LED flashes.
 
-**Its background light** is read only while its LEDs are off: with object detection,
-every other scan, and in between it keeps its last reading. When it reads its
-background on its reflection range, one reading is both. Without object detection it
-reads its background every scan, its LEDs stay off, and its reflections and direction
-are 0.
+**Its background light** is read only while its LEDs are off: each scan with them off,
+after the reflection reading, on its own range, and in between it keeps its last value.
+When its background range is its reflection range, one reading is both. Two readings
+in a row make a pair, and its background light is the pair's mean: an odd number of
+scans apart, so 50 Hz cancels in it too (`light_pair_take`), and its range is picked
+from it. Without object detection it reads its background every scan, a value every
+2 scans (20 ms), its LEDs stay off, and its reflections and direction are 0.
 
 **On the device.** Each scan a light sensor holds core 1 for its readings and settle
-times: with its two ranges different, 2 × settle on the scans its LEDs are off, none on
-the others; about 1 ms a scan on average with the UI's defaults. Its pins are its sense
+times: measuring reflections with its two ranges different, 2 × settle every scan (it
+switches back to its background range even when its LEDs are on, so every reflection
+reading follows the same switch); about 2 ms a scan with the UI's defaults, none while
+it rests or measures only its background. Its pins are its sense
 pin and its loads', all or none; one an earlier node has (an ADC on its channel) skips
 it. A save keeps its background until it is read again; its reflections, direction and
 LEDs start at 0.

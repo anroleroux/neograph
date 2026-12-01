@@ -377,6 +377,7 @@ typedef struct {
         uint8_t selected;       // the range switched in, or LIGHT_NO_RANGE before the first
         light_reflect reflect;  // its LEDs' on and off scans, since their last reflection readings
         light_pace pace;        // its reflection readings' pace: resting between them
+        light_pair background;  // its background readings, in pairs
     } light;                    // light sensor
 } node_state;
 
@@ -970,14 +971,18 @@ static bool light_setup(hw_program *p, const prog_node *n, node_state *st) {
     return true;
 }
 
-// One scan. With its LEDs off (as the last scan set them): its background light on its
-// range; while one is on, its background keeps its last reading. With object detection,
-// unless it is resting between reflection readings: a reading on its reflection range,
-// which is also its background when the two ranges are the same and its LEDs are off;
-// then its LED outputs for the next scan. With directional detection, its left and right
-// LEDs take their turns while the object's reflection is at least its minimum; otherwise
-// left, right and direction are 0. With a time between readings (every_ms), once its
-// last LED's reading is in it rests, its LEDs off, until the next is due.
+// One scan. With object detection, unless it is resting between reflection readings: a
+// reading on its reflection range first, at the same moment in each scan and after the
+// same switch from its background range, so its readings are 10 ms apart and alike but
+// for the LEDs (light_reflect_take pairs them, and turns its LEDs on and off two scans at
+// a time); then its LED outputs for the next scan. With directional detection, its left
+// and right LEDs take their turns while the object's reflection is at least its minimum;
+// otherwise left, right and direction are 0. With a time between readings (every_ms),
+// once its last LED's reading is in it rests, its LEDs off, until the next is due.
+// Then back to its background range, every scan, and with its LEDs off its background
+// reading (the reflection reading, on the same range): two in a row make its background
+// light (light_pair), and pick its range for the next. While an LED is on its background
+// keeps its last reading.
 static void light_scan(hw_program *p, const prog_node *n, node_state *st) {
     const light_payload *l = &n->light;
     prog_signal *out = &p->signals[n->out];
@@ -987,14 +992,10 @@ static void light_scan(hw_program *p, const prog_node *n, node_state *st) {
     bool dark = !reflect || r->lit == LIGHT_DARK;
     uint8_t k = st->light.range;
     uint16_t raw = 0;
-    if (dark && (!reflect || k != l->reflect_range)) {
-        light_select(n, st, k);
-        raw = light_read(l);
-    }
     if (reflect) {
         light_select(n, st, l->reflect_range);
         uint16_t reading = light_read(l);
-        if (dark && k == l->reflect_range) raw = reading;
+        if (k == l->reflect_range) raw = reading;
         bool object = out[LIGHT_OUT_REFLECTED].value >= l->min_ua;
         uint8_t leds = (l->options & LIGHT_DIRECTION) && object ? LIGHT_LEDS : 1;
         float counts[LIGHT_LEDS];
@@ -1008,12 +1009,18 @@ static void light_scan(hw_program *p, const prog_node *n, node_state *st) {
         if (light_pace_rest(&st->light.pace, every, ready >> (leds - 1) & 1)) light_reflect_rest(r);
         for (uint8_t led = 0; led < LIGHT_LEDS; led++) out[LIGHT_OUT_LED + led].value = r->lit == led;
     }
+
+    light_select(n, st, k);
     if (!dark) return;
+    if (!reflect || k != l->reflect_range) raw = light_read(l);
+    uint32_t two;
+    if (!light_pair_take(&st->light.background, raw, &two)) return;
+    float mean = two / 2.0f;
     float ohms = light_load_ohms(l, k);
-    out[LIGHT_OUT_BACKGROUND].value = light_microamps(raw, ohms);
-    out[LIGHT_SIG_RAW].value = raw;
+    out[LIGHT_OUT_BACKGROUND].value = light_microamps(mean, ohms);
+    out[LIGHT_SIG_RAW].value = mean;
     out[LIGHT_SIG_LOAD].value = ohms / 1000.0f;
-    if (l->options & LIGHT_AUTO) st->light.range = light_autorange(l, k, raw);
+    if (l->options & LIGHT_AUTO) st->light.range = light_autorange(l, k, (uint16_t)(mean + 0.5f));
 }
 
 // Set up a node's hardware. Inputs come before outputs in a program, so an

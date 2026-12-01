@@ -248,8 +248,8 @@ static inline int net_ap_address_usable(const uint8_t a[4]) {
    photocurrent flows through: range 0 the always-on load alone, range k (1 to LIGHT_LOADS)
    load k in parallel with it. It reads its background light; with LIGHT_REFLECT it also
    detects an object, by the light it sends back from an LED it turns on and off through
-   its LED output, a scan on and a scan off: each reading with the LED on less the mean of
-   the readings with it off on either side. With LIGHT_DIRECTION too, while the object's
+   its LED output, two scans on and two off: each pair of readings with the LED on less the
+   mean of the pairs with it off on either side, the pairs cancelling 50 Hz. With LIGHT_DIRECTION too, while the object's
    reflection is at least its minimum, it also lights a left and a right LED in turn, and
    gives the object's direction. Payload, LIGHT_PAYLOAD_LEN bytes:
      byte 0       the ADC channel of the sense node, 0 to ADC_CHANNELS - 1

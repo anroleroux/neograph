@@ -56,11 +56,24 @@ float light_full(const light_payload *l, uint8_t k) {
     }
 }
 
+bool light_pair_take(light_pair *p, uint16_t raw, uint32_t *sum) {
+    if (!p->half) {
+        p->first = raw;
+        p->half = true;
+        return false;
+    }
+    p->half = false;
+    *sum = (uint32_t)p->first + raw;
+    return true;
+}
+
 uint8_t light_reflect_take(light_reflect *r, uint16_t raw, uint8_t leds, uint8_t bursts, float counts[LIGHT_LEDS]) {
+    uint32_t pair;
+    if (!light_pair_take(&r->pair, raw, &pair)) return 0;      // its phase goes on, as it is lit
     if (r->lit != LIGHT_DARK) {
-        // On: kept if an off reading came before it.
+        // On: kept if an off pair came before it.
         if (r->have_off) {
-            r->on = raw;
+            r->on = pair;
             r->on_led = r->lit;
             r->have_on = true;
         }
@@ -70,17 +83,17 @@ uint8_t light_reflect_take(light_reflect *r, uint16_t raw, uint8_t leds, uint8_t
     uint8_t ready = 0;
     if (r->have_on) {
         uint8_t k = r->on_led;
-        r->sum[k] += 2 * (int32_t)r->on - r->off - raw;
+        r->sum[k] += 2 * (int32_t)r->on - (int32_t)r->off - (int32_t)pair;
         r->have_on = false;
         if (++r->count[k] >= bursts) {
-            counts[k] = (float)r->sum[k] / (2.0f * r->count[k]);
+            counts[k] = (float)r->sum[k] / (4.0f * r->count[k]);
             r->sum[k] = 0;
             r->count[k] = 0;
             ready = (uint8_t)(1u << k);
         }
     }
     for (uint8_t k = leds; k < LIGHT_LEDS; k++) r->sum[k] = r->count[k] = 0;
-    r->off = raw;
+    r->off = pair;
     r->have_off = true;
     if (r->next >= leds) r->next = 0;
     r->lit = r->next++;

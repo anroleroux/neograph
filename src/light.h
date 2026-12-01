@@ -54,26 +54,41 @@ float light_full(const light_payload *l, uint8_t k);
 #define LIGHT_LEDS              3
 #define LIGHT_DARK              0xFF    /* no LED lit */
 
-// Reflections: one LED on for a scan, between scans with them all off, the LEDs in turn.
-// Each scan reads the reflection range with the LEDs as the scan before set them (its
-// outputs run after it, so they have been that way for about a scan). A burst is an off
-// reading, an on reading and the next off reading, which also starts the next burst.
+// Readings in pairs: two readings an odd number of scans (10 ms) apart, added. Mains
+// light and hum at 50 Hz is half a cycle on from one to the other, so it cancels in the
+// pair; flicker at 100 Hz is a whole cycle on, at the same point each time, so the pairs
+// are alike and it drops out of the difference of two.
 typedef struct {
-    uint8_t lit;            // the LED it lit at the last scan, or LIGHT_DARK
+    bool half;              // it holds the first of a pair
+    uint16_t first;
+} light_pair;
+
+// Take a reading. With the second of a pair, *sum is the two added, and it returns true.
+bool light_pair_take(light_pair *p, uint16_t raw, uint32_t *sum);
+
+// Reflections: one LED on for a phase of two scans, between phases with them all off, the
+// LEDs in turn. Each scan reads the reflection range with the LEDs as the scan before set
+// them (its outputs run after it, so they have been that way for about a scan); a phase's
+// two readings make a pair (light_pair). A burst is an off pair, an on pair and the next
+// off pair, which also starts the next burst: a burst every 4 scans.
+typedef struct {
+    uint8_t lit;            // the LED it lit for this phase, or LIGHT_DARK
     uint8_t next;           // the LED it lights next
-    bool have_off, have_on; // `off` holds a reading with them off; `on` one with `on_led` lit, after `off`
+    light_pair pair;        // this phase's readings
+    bool have_off, have_on; // `off` holds a pair with them off; `on` one with `on_led` lit, after `off`
     uint8_t on_led;
-    uint16_t off, on;
-    int32_t sum[LIGHT_LEDS];    // twice each burst's reflection, since its last result
+    uint32_t off, on;
+    int32_t sum[LIGHT_LEDS];    // 4 × each burst's reflection, since its last result
     uint8_t count[LIGHT_LEDS];
 } light_reflect;
 
-// Take this scan's reading on the reflection range, made with r->lit lit. An off reading
-// after an off and an on one ends that LED's burst: on less the mean of the two offs.
-// Once an LED has `bursts` of them, counts[led] is their mean, in ADC counts, and its bit
-// is set in the result. Afterwards r->lit is the LED to light until the next scan: after
-// an on reading none; after an off one the next of the first `leds` LEDs (1: the object's
-// only; LIGHT_LEDS: the object's, left, right). The bursts of an LED past `leds` are dropped.
+// Take this scan's reading on the reflection range, made with r->lit lit. The second of a
+// phase ends it: an off pair after an off and an on pair ends that LED's burst, the on
+// pair less the mean of the two off pairs. Once an LED has `bursts` of them, counts[led]
+// is their mean, a reading's worth, in ADC counts, and its bit is set in the result.
+// After a phase r->lit is the LED to light for the next: after an on phase none; after
+// an off one the next of the first `leds` LEDs (1: the object's only; LIGHT_LEDS: the
+// object's, left, right). The bursts of an LED past `leds` are dropped.
 uint8_t light_reflect_take(light_reflect *r, uint16_t raw, uint8_t leds, uint8_t bursts, float counts[LIGHT_LEDS]);
 
 // Its pace: from the start of one reflection reading to the next, `every` scans (0: one

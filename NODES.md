@@ -539,8 +539,8 @@ sun. It does up to three things, each turned on in its settings:
 
 - **Background light**, always: **µA**, the photocurrent, an absolute value, so it reads
   the same whatever range it is on.
-- **Object detection:** it flashes its **LED** output, on for one scan and off for the
-  next, and measures how much more light comes back while it is on: **Reflected**. Nearer
+- **Object detection:** it flashes its **LED** output, on for two scans (20 ms) and off
+  for two, and measures how much more light comes back while it is on: **Reflected**. Nearer
   objects send more back; daylight and lamp flicker drop out. An object is there while
   Reflected is at least **Min reflection**.
 - **Directional detection** (only with object detection): while there is an object, it
@@ -569,7 +569,7 @@ a plot, a scale, or a PWM, servo or NeoPixels; the LEDs to a GPO or NeoPixels.
 | Object detection | On, Off | Off | On: it flashes LED and measures Reflected. |
 | Reflection range | Its ranges | 100 kΩ | With object detection: the range it measures reflections on. |
 | Bursts | 1–50 | 4 | With object detection: flashes averaged into each reflection reading. |
-| Measure every (s) | 0–60 | 0 | With object detection: how often it takes a reflection reading. 0: one after another, so the LED flashes every other scan. Otherwise it flashes its Bursts, then rests with the LEDs off until the next reading is due: 1 burst every 2 s is one 10 ms flash every 2 s. Reflected, Left, Right and Direction hold in between. |
+| Measure every (s) | 0–60 | 0 | With object detection: how often it takes a reflection reading. 0: one after another, so the LED is on two scans in four. Otherwise it flashes its Bursts, then rests with the LEDs off until the next reading is due: 1 burst every 2 s is one 20 ms flash every 2 s. Reflected, Left, Right and Direction hold in between. |
 | Min reflection (µA) | 0 or more | 1 | With object detection: the least Reflected that counts as an object. |
 | Directional | On, Off | Off | With object detection: on, it finds which side an object is on. |
 | Wire from | Its eight outputs | µA | Which output the next wire leaves from. |
@@ -586,9 +586,9 @@ Things to know:
 - **The LEDs must follow their outputs within a scan:** GPOs, or NeoPixels (a long chain
   of several hundred LEDs takes too long to send). Logic such as AND or NOT in between
   is fine; a delay, or the onboard LED (the WiFi chip drives it, late), isn't.
-- **How often:** with only object detection a reflection reading takes 20 ms × Bursts,
-  so 80 ms by default. While directional detection has an object, each of its three
-  LEDs gets a turn, so 60 ms × Bursts: 240 ms by default. Measure every spaces the
+- **How often:** with only object detection a reflection reading takes 40 ms × Bursts,
+  so 160 ms by default. While directional detection has an object, each of its three
+  LEDs gets a turn, so 120 ms × Bursts: 480 ms by default. Measure every spaces the
   readings out, so the LEDs are dark most of the time; a time shorter than a reading
   takes is the same as 0.
 - **Ranges:** range 0 is the always-on load alone; each switched load is in parallel
@@ -602,12 +602,14 @@ Things to know:
 - **µA** is the reading in volts over the load it read through. It is approximate: the
   resistors' tolerance, and on the 1 MΩ range the ADC itself, shift it. It is read only
   while the LEDs are off.
-- **Reflected, Left and Right** are, for each flash, the reading with that LED on less
-  the mean of the readings with them all off just before and after. The readings are
-  10 ms apart, so each meets the 100 Hz flicker of mains lamps at the same point, and
-  it drops out. **Direction** is (Right − Left) / (Right + Left): it doesn't depend on
+- **Reflected, Left and Right** are, for each flash, the readings with that LED on less
+  the readings with them all off just before and after, each two readings 10 ms apart
+  averaged. Mains light and hum at 50 Hz is half a cycle on between those two, so it
+  cancels; the 100 Hz flicker of mains lamps meets every reading at the same point, so
+  it drops out too. µA is averaged in pairs the same way. **Direction** is (Right − Left) / (Right + Left): it doesn't depend on
   how near or shiny the object is. It is 0 while neither reaches Min reflection.
-- **It holds the device** for its settle times: about 1 ms a scan with the defaults.
+- **It holds the device** for its settle times: about 2 ms a scan with the defaults while
+  it measures reflections, none while it rests or only measures µA on one range.
 - **After a save** it keeps its background reading until the next one; the rest start
   at 0.
 

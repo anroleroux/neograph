@@ -2511,49 +2511,67 @@ void test_light_current(void)
 
 void test_light_reflect(void)
 {
+    /* Readings in pairs. */
+    light_pair pr = { 0 };
+    uint32_t two = 0;
+    TEST_ASSERT_FALSE(light_pair_take(&pr, 1000, &two));
+    TEST_ASSERT_TRUE(light_pair_take(&pr, 1010, &two));
+    TEST_ASSERT_EQUAL_UINT32(2010, two);
+    TEST_ASSERT_FALSE(light_pair_take(&pr, 7, &two));                     /* and again */
+
     light_reflect r = { .lit = LIGHT_DARK };
     float counts[LIGHT_LEDS] = { -1, -1, -1 };
-    /* One LED: an off reading lights it for the next scan, an on reading puts it out. */
-    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1000, 1, 2, counts));
-    TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_OBJECT, r.lit);
-    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1505, 1, 2, counts));
+    /* One LED: two off readings light it for the next two scans, two on ones put it out. */
+    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1000, 1, 1, counts));
     TEST_ASSERT_EQUAL_UINT8(LIGHT_DARK, r.lit);
-    /* The next off reading ends the burst, on less the mean of its offs (a drift from 1000
-       to 1010 drops out), and starts the next one. */
-    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1010, 1, 2, counts));
-    TEST_ASSERT_EQUAL_FLOAT(-1, counts[0]);
-    light_reflect_take(&r, 1410, 1, 2, counts);
-    TEST_ASSERT_EQUAL_HEX8(1, light_reflect_take(&r, 1010, 1, 2, counts));    /* the second burst: 400 */
-    TEST_ASSERT_FLOAT_WITHIN(1e-4f, (500 + 400) / 2.0f, counts[0]);
+    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1002, 1, 1, counts));
+    TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_OBJECT, r.lit);
+    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1500, 1, 1, counts));
+    TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_OBJECT, r.lit);
+    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1510, 1, 1, counts));
+    TEST_ASSERT_EQUAL_UINT8(LIGHT_DARK, r.lit);
+    /* The next off pair ends the burst: the on pair's mean less the off pairs' means
+       (1505 - (1001 + 1009) / 2 = 500), and lights the LED again. */
+    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1008, 1, 1, counts));
+    TEST_ASSERT_EQUAL_HEX8(1, light_reflect_take(&r, 1010, 1, 1, counts));
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 500, counts[LIGHT_LED_OBJECT]);
+    TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_OBJECT, r.lit);
 
-    /* Three LEDs, a burst each: object, left, right, in turn, each between offs. */
+    /* Three LEDs, a burst each: object, left, right, in turn, each between off pairs. */
     light_reflect_take(&r, 1100, LIGHT_LEDS, 1, counts);                      /* object on */
+    light_reflect_take(&r, 1100, LIGHT_LEDS, 1, counts);
+    light_reflect_take(&r, 1000, LIGHT_LEDS, 1, counts);
     TEST_ASSERT_EQUAL_HEX8(1 << LIGHT_LED_OBJECT, light_reflect_take(&r, 1000, LIGHT_LEDS, 1, counts));
-    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 1100 - (1010 + 1000) / 2.0f, counts[LIGHT_LED_OBJECT]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, 1100 - (1009 + 1000) / 2.0f, counts[LIGHT_LED_OBJECT]);
     TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_LEFT, r.lit);
     light_reflect_take(&r, 1030, LIGHT_LEDS, 1, counts);                      /* left on */
+    light_reflect_take(&r, 1030, LIGHT_LEDS, 1, counts);
+    light_reflect_take(&r, 1000, LIGHT_LEDS, 1, counts);
     TEST_ASSERT_EQUAL_HEX8(1 << LIGHT_LED_LEFT, light_reflect_take(&r, 1000, LIGHT_LEDS, 1, counts));
     TEST_ASSERT_FLOAT_WITHIN(1e-4f, 30, counts[LIGHT_LED_LEFT]);
     TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_RIGHT, r.lit);
     light_reflect_take(&r, 1090, LIGHT_LEDS, 1, counts);                      /* right on */
+    light_reflect_take(&r, 1090, LIGHT_LEDS, 1, counts);
+    light_reflect_take(&r, 1000, LIGHT_LEDS, 1, counts);
     TEST_ASSERT_EQUAL_HEX8(1 << LIGHT_LED_RIGHT, light_reflect_take(&r, 1000, LIGHT_LEDS, 1, counts));
     TEST_ASSERT_FLOAT_WITHIN(1e-4f, 90, counts[LIGHT_LED_RIGHT]);
     TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_OBJECT, r.lit);                          /* and round again */
 
     /* Back to one LED with a left burst half done: it is dropped. */
-    light_reflect_take(&r, 1100, LIGHT_LEDS, 2, counts);
-    light_reflect_take(&r, 1000, LIGHT_LEDS, 2, counts);                      /* object: 1 of 2 */
+    for (int i = 0; i < 4; i++) light_reflect_take(&r, i < 2 ? 1100 : 1000, LIGHT_LEDS, 2, counts);  /* object: 1 of 2 */
     light_reflect_take(&r, 1050, LIGHT_LEDS, 2, counts);                      /* left on */
+    light_reflect_take(&r, 1050, LIGHT_LEDS, 2, counts);
+    light_reflect_take(&r, 1000, 1, 2, counts);
     TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&r, 1000, 1, 2, counts));     /* left: dropped */
     TEST_ASSERT_EQUAL_UINT8(0, r.count[LIGHT_LED_LEFT]);
     TEST_ASSERT_EQUAL_UINT8(LIGHT_LED_OBJECT, r.lit);
 
-    /* An on reading with no off one before it (an LED lit as it starts) is dropped. */
+    /* An on pair with no off pair before it (an LED lit as it starts) is dropped. */
     light_reflect fresh = { .lit = LIGHT_LED_OBJECT };
-    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&fresh, 3000, 1, 1, counts));
-    TEST_ASSERT_EQUAL_HEX8(0, light_reflect_take(&fresh, 1000, 1, 1, counts));
-    light_reflect_take(&fresh, 1200, 1, 1, counts);
-    TEST_ASSERT_EQUAL_HEX8(1, light_reflect_take(&fresh, 1000, 1, 1, counts));
+    const uint16_t seq[] = { 3000, 3000, 1000, 1000, 1200, 1200, 1000, 1000 };
+    uint8_t got = 0;
+    for (size_t i = 0; i < sizeof seq / sizeof seq[0]; i++) got |= light_reflect_take(&fresh, seq[i], 1, 1, counts);
+    TEST_ASSERT_EQUAL_HEX8(1, got);
     TEST_ASSERT_FLOAT_WITHIN(1e-4f, 200, counts[0]);
 }
 
@@ -2583,27 +2601,58 @@ static void light_run(uint32_t every, uint8_t leds, uint8_t bursts, uint32_t sca
 void test_light_pace(void)
 {
     uint32_t lit[LIGHT_LEDS], readings, first;
-    /* One after another (every 0), one burst a reading: lit every other scan, a reading
-       every 2 scans. */
+    /* One after another (every 0), one burst a reading: lit two scans in four; a reading
+       every 4 scans once the first off pair is in. */
     light_run(0, 1, 1, 100, lit, &readings, &first);
     TEST_ASSERT_EQUAL_UINT32(50, lit[LIGHT_LED_OBJECT]);
-    TEST_ASSERT_EQUAL_UINT32(49, readings);
-    /* Every 200 scans (2 s), one burst: lit one scan in 200, a reading each time. */
+    TEST_ASSERT_EQUAL_UINT32(24, readings);
+    TEST_ASSERT_EQUAL_UINT32(1, first);         /* after its first off pair */
+    /* Every 200 scans (2 s), one burst: lit two scans in 200, a reading each time. */
     light_run(200, 1, 1, 1000, lit, &readings, &first);
-    TEST_ASSERT_EQUAL_UINT32(5, lit[LIGHT_LED_OBJECT]);
+    TEST_ASSERT_EQUAL_UINT32(10, lit[LIGHT_LED_OBJECT]);
     TEST_ASSERT_EQUAL_UINT32(5, readings);
-    TEST_ASSERT_EQUAL_UINT32(0, first);
-    /* Every 100 scans, 4 bursts: 4 scans lit each time. */
+    /* Every 100 scans, 4 bursts: 8 scans lit each time. */
     light_run(100, 1, 4, 1000, lit, &readings, &first);
-    TEST_ASSERT_EQUAL_UINT32(40, lit[LIGHT_LED_OBJECT]);
+    TEST_ASSERT_EQUAL_UINT32(80, lit[LIGHT_LED_OBJECT]);
     TEST_ASSERT_EQUAL_UINT32(10, readings);
-    /* Three LEDs, 2 bursts each, every 50 scans: 12 scans of 50 measuring, 2 lit each. */
+    /* Three LEDs, 2 bursts each, every 50 scans: 4 scans lit each, each time. */
     light_run(50, LIGHT_LEDS, 2, 500, lit, &readings, &first);
-    for (uint8_t led = 0; led < LIGHT_LEDS; led++) TEST_ASSERT_EQUAL_UINT32(20, lit[led]);
+    for (uint8_t led = 0; led < LIGHT_LEDS; led++) TEST_ASSERT_EQUAL_UINT32(40, lit[led]);
     TEST_ASSERT_EQUAL_UINT32(10, readings);
     /* A time shorter than a reading takes: one after another. */
     light_run(3, 1, 4, 100, lit, &readings, &first);
     TEST_ASSERT_EQUAL_UINT32(50, lit[LIGHT_LED_OBJECT]);
+}
+
+/* Room light flickering at 100 Hz and 50 Hz, with the mains a little off 50 Hz so the
+   scans slide along it, and an LED whose reflection adds 50 counts: each reflection reading
+   is 50, and the background its mean, whatever the flicker. */
+void test_light_flicker(void)
+{
+    const double pi = 3.14159265358979, mains = 50.2, base = 1000, a100 = 60, a50 = 40, reflection = 50;
+    light_reflect r = { .lit = LIGHT_DARK };
+    light_pair bg = { 0 };
+    float counts[LIGHT_LEDS];
+    double worst = 0, worst_bg = 0;
+    int readings = 0;
+    for (int scan = 0; scan < 3000; scan++) {
+        double t = scan * 0.010;
+        double light = base + a100 * cos(2 * pi * 2 * mains * t + 0.3) + a50 * cos(2 * pi * mains * t + 1.1);
+        bool dark = r.lit == LIGHT_DARK;
+        uint16_t raw = (uint16_t)lround(light + (dark ? 0 : reflection));
+        if (light_reflect_take(&r, raw, 1, 1, counts)) {
+            if (fabs(counts[0] - reflection) > worst) worst = fabs(counts[0] - reflection);
+            readings++;
+        }
+        uint32_t two;
+        if (dark && light_pair_take(&bg, raw, &two) && fabs(two / 2.0 - base) > worst_bg) worst_bg = fabs(two / 2.0 - base);
+    }
+    TEST_ASSERT_TRUE(readings > 700);
+    /* Unpaired, the 50 Hz alone would swing each by up to 2 x 40 counts. */
+    TEST_ASSERT_TRUE_MESSAGE(worst < 3, "flicker leaked into the reflection");
+    /* The background pairs cancel the 50 Hz; the 100 Hz is the same at each, so the
+       background reads the light at that point of the flicker, which drifts slowly. */
+    TEST_ASSERT_TRUE_MESSAGE(worst_bg <= a100 + 3, "50 Hz leaked into the background");
 }
 
 void test_light_program(void)
@@ -2920,6 +2969,7 @@ int main(void)
     RUN_TEST(test_light_current);
     RUN_TEST(test_light_reflect);
     RUN_TEST(test_light_pace);
+    RUN_TEST(test_light_flicker);
     RUN_TEST(test_light_program);
     RUN_TEST(test_sine);
     RUN_TEST(test_clock);
