@@ -56,6 +56,47 @@ input {
     box-shadow: none;
 }
 
+/* A checkbox drawn like the icons: a rounded square in the face colour, filled
+   green with a tick when on, as the connection switch is when connected. */
+input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: none;
+    width: 1.15em;
+    height: 1.15em;
+    margin: 0;
+    border: 1.5px solid var(--clr-face);
+    border-radius: 0.3em;
+    background-color: transparent;
+    display: inline-grid;
+    place-content: center;
+    cursor: inherit;
+}
+
+input[type="checkbox"]::after {
+    content: "";
+    width: 0.32em;
+    height: 0.6em;
+    margin-top: -0.12em;
+    border: solid var(--clr-face);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg) scale(0);
+    transition: transform 0.1s ease-in;
+}
+
+input[type="checkbox"]:checked {
+    background-color: var(--clr-green);
+}
+
+input[type="checkbox"]:checked::after {
+    transform: rotate(45deg) scale(1);
+}
+
+input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--clr-face);
+    outline-offset: 2px;
+}
+
 /* An editable field: label, value or input, and edit/confirm/cancel icons. */
 .editable {
     display: flex;

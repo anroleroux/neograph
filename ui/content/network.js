@@ -3,6 +3,9 @@ let offlineConfig = null; //offline
 let offlineTelemetry = null; //offline
 let offlineConnect = null; //offline
 
+// The edit icon's path: a pencil.
+const PENCIL_PATH = "M15.4998 5.49994L18.3282 8.32837M3 20.9997L3.04745 20.6675C3.21536 19.4922 3.29932 18.9045 3.49029 18.3558C3.65975 17.8689 3.89124 17.4059 4.17906 16.9783C4.50341 16.4963 4.92319 16.0765 5.76274 15.237L17.4107 3.58896C18.1918 2.80791 19.4581 2.80791 20.2392 3.58896C21.0202 4.37001 21.0202 5.63634 20.2392 6.41739L8.37744 18.2791C7.61579 19.0408 7.23497 19.4216 6.8012 19.7244C6.41618 19.9932 6.00093 20.2159 5.56398 20.3879C5.07171 20.5817 4.54375 20.6882 3.48793 20.9012L3 20.9997Z";
+
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function networkingTemplate(state) {
@@ -83,13 +86,37 @@ function networkingTemplate(state) {
                         onchange="setDeviceOption(${nindex},${dindex},DEV_OPT_NO_POLYVERSE,!this.checked)" />
                     Sync with polyverse
                 </label>
-                <label class="device-option device-period" title="Seconds between syncs, ${DEV_SYNC_MIN_S} or more. Empty: polyverse's (30 s).">
-                    every
-                    <input type="number" min="${DEV_SYNC_MIN_S}" max="${DEV_SYNC_MAX_S}" step="1" placeholder="30"
-                        value="${device.syncPeriod || ""}" ${on && !disabled ? "" : "disabled"}
-                        onchange="setSyncPeriod(${nindex},${dindex},this)" />
-                    s
-                </label>`;
+                ${syncPeriodField(nindex,dindex,device,on && !disabled)}`;
+    };
+
+    // How often it syncs, an editable field as the network's are: seconds, or empty
+    // for polyverse's own 30 s. Editable while connected with polyverse on.
+    const syncPeriodField = (nindex,dindex,device,editable) => {
+        const ref = `networks[${nindex}].devices[${dindex}]`;
+        if (device._editing !== "syncPeriod") {
+            return `
+            <div class="editable device-period">
+                <span class="label">Sync every:</span>
+                <span class="value">${device.syncPeriod ? `${device.syncPeriod} s` : "30 s (polyverse's)"}</span>
+                ${editable ? `<svg onclick="${ref}._draft='${device.syncPeriod || ""}';${ref}._editing='syncPeriod'" viewBox="0 0 24 24" fill="none" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke="#BFCDE7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="${PENCIL_PATH}"/>
+                </svg>` : ""}
+            </div>
+            `;
+        }
+        return `
+            <div class="editable device-period">
+                <span class="label">Sync every:</span>
+                <input id="input-sync-${nindex}-${dindex}" value="${device._draft}" type="text" inputmode="numeric"
+                    placeholder="30 (polyverse's)" title="Seconds, ${DEV_SYNC_MIN_S} to ${DEV_SYNC_MAX_S}; empty for polyverse's 30 s" autofocus />
+                <svg onclick="setSyncPeriod(${nindex},${dindex})" viewBox="0 0 24 24" fill="none" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke="#BFCDE7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12.6111L8.92308 17.5L20 6.5"/>
+                </svg>
+                <svg onclick="${ref}._editing=''" viewBox="0 0 24 24" fill="none" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke="#BFCDE7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 6L18 18M18 6L6 18"/>
+                </svg>
+            </div>
+            `;
     };
 
     const polyverseLine = (status) => {
@@ -167,7 +194,9 @@ const networks = mount(document.getElementById("network"), [
                 state:"disconnected",   // "connecting", "connected"
                 message:"",             // why the last connection failed or ended
                 polyverse:"",           // what it says about polyverse ("polyverse <status>" telemetry)
-                syncPeriod:0            // seconds between polyverse syncs; 0: polyverse's
+                syncPeriod:0,           // seconds between polyverse syncs; 0: polyverse's
+                _editing:"",            // "syncPeriod" while its field is being edited
+                _draft:""
             }
         ],
         fields:{options:FIELD_NETWORK_OPTIONS, name:FIELD_NETWORK_NAME, ssid:FIELD_NETWORK_SSID, password:FIELD_NETWORK_PASSWORD,
@@ -241,17 +270,20 @@ function setDeviceOption(netID, devID, option, on) {
     if (gfig) gfig = configSetField(gfig, data.slice(PKT_HEADER_LEN));
 }
 
-// Set how often the device syncs with polyverse: whole seconds from DEV_SYNC_MIN_S,
-// or empty for polyverse's own period. The device takes it at once.
-function setSyncPeriod(netID, devID, input) {
+// Confirm the edited sync period: whole seconds from DEV_SYNC_MIN_S, or empty for
+// polyverse's own period. A rejected one keeps the field open, outlined in red. The
+// device takes it at once.
+function setSyncPeriod(netID, devID) {
     const device = networks[netID].devices[devID];
+    const input = document.getElementById(`input-sync-${netID}-${devID}`);
     const text = input.value.trim();
-    const seconds = text === "" ? 0 : Math.round(Number(text));
+    const seconds = /^\d+$/.test(text) ? Number(text) : text === "" ? 0 : NaN;
     if (text !== "" && !(seconds >= DEV_SYNC_MIN_S && seconds <= DEV_SYNC_MAX_S)) {
         input.setAttribute('aria-invalid', 'true');
-        input.title = `Whole seconds, ${DEV_SYNC_MIN_S} to ${DEV_SYNC_MAX_S}; empty for polyverse's 30 s`;
+        input.focus();
         return;
     }
+    device._editing = "";
     device.syncPeriod = seconds;
     const data = new Uint8Array([PKT_UPDATE_CONFIG, 0, MSG_HEADER_LEN + 3,
         MSG_DEVICE_FIELD, 0, (device.id >> 8) & 0xFF, device.id & 0xFF, 3, FIELD_DEVICE_SYNC_PERIOD,

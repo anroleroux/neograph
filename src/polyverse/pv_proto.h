@@ -44,6 +44,7 @@ typedef struct {
     const char *firmware;
     const char *lan_ip;         // "" if none
     const char *hostname;       // "" if none
+    const char *device_name;    // the name it calls itself (its settings' device name); "" if none
 } pv_identity;
 
 // Start a request body: {"action":…, and the identity. The caller may add more

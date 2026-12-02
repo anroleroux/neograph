@@ -957,13 +957,29 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
             box.dispatchEvent(new Event('change', { bubbles: true }));
         }, on);
     }
+    // The period is an editable field: the pencil opens it, the tick confirms. A value
+    // under DEV_SYNC_MIN_S keeps it open, marked, and sends nothing.
     for (const value of ['60', '5', '']) {
+        const open = await page.evaluate((value) => {
+            const pencil = document.querySelector('.device-period svg');
+            if (pencil) pencil.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            return !!pencil;
+        }, value);
+        // A field left open (the refused 5) is typed into again.
         await page.evaluate((value) => {
             const input = document.querySelector('.device-period input');
             input.value = value;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
+            document.querySelectorAll('.device-period svg')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
         }, value);
+        if (value === '5') {
+            expect(await page.locator('.device-period input[aria-invalid="true"]').count() === 1,
+                'a sync period of 5 s is not refused');
+        } else {
+            expect(open || value === '', 'the sync period has no edit icon');
+        }
     }
+    expect((await page.locator('.device-period .value').innerText()).includes("polyverse's"),
+        'the sync period does not show polyverse\'s once emptied');
     const pv = await sent(page);
     expect(pv.map(hex).join() === ['0b0007b100000002' + '0303', '0b0007b100000002' + '0301',
             '0b0008b100000003' + '04003c', '0b0008b100000003' + '040000'].join(),

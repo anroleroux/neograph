@@ -19,7 +19,8 @@
 void polyverse_start(void);
 
 // Take the device's polyverse settings from the stored config at once: on or off
-// (DEV_OPT_NO_POLYVERSE) and the sync period (FIELD_DEVICE_SYNC_PERIOD). Called at
+// (DEV_OPT_NO_POLYVERSE), the sync period (FIELD_DEVICE_SYNC_PERIOD) and the name it
+// reports (FIELD_DEVICE_NAME). Called at
 // start, and when a browser changes them or saves a config.
 void polyverse_settings(void);
 

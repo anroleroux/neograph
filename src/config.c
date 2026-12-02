@@ -584,6 +584,12 @@ uint8_t stored_device_options(void) {
     return stored_device().opts;
 }
 
+void stored_device_name(char out[32]) {
+    device_config d = stored_device();
+    memcpy(out, d.name, 31);
+    out[31] = '\0';
+}
+
 uint16_t stored_sync_period(void) {
     return stored_device().sync_period;
 }

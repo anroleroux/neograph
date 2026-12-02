@@ -79,6 +79,7 @@ void pv_request_begin(pv_out *o, const char *action, const pv_identity *id) {
     if (id->firmware && id->firmware[0]) put_member(o, "firmware", id->firmware);
     if (id->lan_ip && id->lan_ip[0]) put_member(o, "lan_ip", id->lan_ip);
     if (id->hostname && id->hostname[0]) put_member(o, "hostname", id->hostname);
+    if (id->device_name && id->device_name[0]) put_member(o, "device_name", id->device_name);
 }
 
 /* ── Graph files ──────────────────────────────────────────────────────────── */

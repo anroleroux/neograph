@@ -102,20 +102,10 @@
     max-width: 40ch;
 }
 
-/* How often it syncs with polyverse: a short number field in the line. */
+/* How often it syncs with polyverse: an editable field, as the network's are. */
 .network-box .device-period {
-    margin-top: var(--step--4);
-}
-
-.network-box .device-period input {
-    width: 7ch;
-    margin: 0 0.4em;
-    border-bottom: 1px solid var(--clr-face-fade);
-    text-align: right;
-}
-
-.network-box .device-period input[aria-invalid="true"] {
-    outline: 2px solid var(--clr-error);
+    margin-top: var(--step--2);
+    margin-bottom: 0;
 }
 
 /* What the device says about polyverse, and its claim code while unclaimed. */

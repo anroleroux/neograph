@@ -62,6 +62,7 @@ static char board_id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 static char mdns_name[16];                  // neograph-xxxx
 static char hostname[24];                   // neograph-xxxx.local
 static char token[PV_TOKEN_MAX];
+static char device_name[32];                // its settings' name (FIELD_DEVICE_NAME), sent with each request
 static bool enabled = true;                 // not DEV_OPT_NO_POLYVERSE
 static uint16_t period;                     // seconds between syncs (FIELD_DEVICE_SYNC_PERIOD); 0: polyverse's
 
@@ -240,7 +241,7 @@ static uint32_t fnv1a(const uint8_t *data, size_t len) {
 static void build_body(pv_action action) {
     pv_out o;
     pv_out_init(&o, body, sizeof body);
-    pv_identity id = { POLYVERSE_ENV, board_id, token, FIRMWARE_VERSION, lan_ip(), hostname };
+    pv_identity id = { POLYVERSE_ENV, board_id, token, FIRMWARE_VERSION, lan_ip(), hostname, device_name };
     pv_request_begin(&o, action == REGISTER ? "register" : "sync", &id);
 
     sending_hash = 0;
@@ -516,6 +517,7 @@ void polyverse_start(void) {
 }
 
 void polyverse_settings(void) {
+    stored_device_name(device_name);
     bool on = !(stored_device_options() & DEV_OPT_NO_POLYVERSE);
     uint16_t p = stored_sync_period();
     if (p && p < DEV_SYNC_MIN_S) p = DEV_SYNC_MIN_S;

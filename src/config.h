@@ -46,6 +46,8 @@ void update_config(const uint8_t* new_val, size_t new_len);
 void update_secrets(const uint8_t* new_val, size_t new_len);
 // The stored config's options for this device (DEV_OPT_ bits); 0 if it has none.
 uint8_t stored_device_options(void);
+// The stored config's name for this device (FIELD_DEVICE_NAME), NUL-terminated; "" if none.
+void stored_device_name(char out[32]);
 // The stored config's polyverse sync period for this device, in seconds; 0 if it has none.
 uint16_t stored_sync_period(void);
 // Read the stored config packet into data_buffer (FLASH_SIZE bytes) and return

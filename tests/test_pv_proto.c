@@ -115,15 +115,15 @@ void test_request_body(void)
     char buf[256];
     pv_out o;
     pv_out_init(&o, buf, sizeof buf);
-    pv_identity id = { 0, "E66118604B3C5A2F", "", "1.0-abc", "192.168.1.20", "neograph-5a2f.local" };
+    pv_identity id = { 0, "E66118604B3C5A2F", "", "1.0-abc", "192.168.1.20", "neograph-5a2f.local", "L8SG" };
     pv_request_begin(&o, "register", &id);
     pv_puts(&o, "}");
     TEST_ASSERT_FALSE(o.overflow);
     TEST_ASSERT_EQUAL_STRING("{\"action\":\"register\",\"env\":0,\"board_id\":\"E66118604B3C5A2F\","
-        "\"firmware\":\"1.0-abc\",\"lan_ip\":\"192.168.1.20\",\"hostname\":\"neograph-5a2f.local\"}", buf);
+        "\"firmware\":\"1.0-abc\",\"lan_ip\":\"192.168.1.20\",\"hostname\":\"neograph-5a2f.local\",\"device_name\":\"L8SG\"}", buf);
 
     pv_out_init(&o, buf, sizeof buf);
-    pv_identity tok = { 1, "AB12CD34", "t\"k", "", "", "" };
+    pv_identity tok = { 1, "AB12CD34", "t\"k", "", "", "", "" };
     pv_request_begin(&o, "sync", &tok);
     pv_puts(&o, ",\"applied_config_id\":7}");
     TEST_ASSERT_EQUAL_STRING("{\"action\":\"sync\",\"env\":1,\"board_id\":\"AB12CD34\",\"token\":\"t\\\"k\",\"applied_config_id\":7}", buf);

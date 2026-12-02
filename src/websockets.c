@@ -224,7 +224,7 @@ static void handle_packet(tcpclient *clientstate, uint8_t *payload, size_t lengt
             uint8_t field = payload[3+MSG_HEADER_LEN];
             if (field == FIELD_DEVICE_OPTIONS)
                 tcp_server_set_nodelay(clientstate->server, stored_device_options() & DEV_OPT_NODELAY);
-            if (field == FIELD_DEVICE_OPTIONS || field == FIELD_DEVICE_SYNC_PERIOD)
+            if (field == FIELD_DEVICE_OPTIONS || field == FIELD_DEVICE_SYNC_PERIOD || field == FIELD_DEVICE_NAME)
                 polyverse_settings();
         }
     } else if (*payload == PKT_UPDATE_SECRET) {

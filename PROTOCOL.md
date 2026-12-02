@@ -2073,7 +2073,7 @@ Device options, bit 1 (`DEV_OPT_NO_POLYVERSE`): `0` = the device talks to
 [polyverse](#polyverse), as it does without the field; `1` = it doesn't register or
 sync. With the sync period (`FIELD_DEVICE_SYNC_PERIOD`, `DEV_SYNC_MIN_S` 10 to
 `DEV_SYNC_MAX_S` 65535 s; a shorter one is taken as 10) it is set in the device's row of
-the Network view, shown while polyverse is built in, and the device takes both at
+the Network view (the period as an editable field, like the other settings), shown while polyverse is built in, and the device takes both at
 once (`polyverse_settings`), at boot and when a config is saved. Other bits are unused.
 
 ```hex example=polyverse-settings
@@ -2827,7 +2827,10 @@ and read in `src/polyverse/pv_proto.c`, which `make test` tests on the host
   certificate's dates aren't checked.
 - **Who it is.** Every request carries `env`, `board_id` (the board's unique ID,
   upper-case hex), `token`, `firmware` (`git describe` of the build), `lan_ip` (its
-  address on the network it joined) and `hostname`.
+  address on the network it joined), `hostname` and `device_name` (its own name,
+  `FIELD_DEVICE_NAME`, left out if it has none). polyverse shows that name in Add a
+  device and names the device by it when it is claimed without a name. A new name
+  goes out with the next request.
 - **Its token comes from the chip**, not from flash: SHA-256 of a fixed salt, the
   RP2350's private 128-bit random ID (OTP rows `RANDID0`–`7`, set at the factory) and
   its board ID, as 64 hex digits. It is the same on every boot whatever is flashed or
