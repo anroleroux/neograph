@@ -98,15 +98,6 @@ void write_secrets(const uint8_t* data, size_t length) {
     program_region(SECURE_FLASH_TARGET_OFFSET, SECURE_FLASH_SIZE, data, length);
 }
 
-void read_polyverse(uint8_t *buffer, size_t len) {
-    memcpy(buffer, (const uint8_t *)(XIP_BASE + PV_FLASH_TARGET_OFFSET), len);
-}
-
-bool write_polyverse(const uint8_t *data, size_t length) {
-    printf("storing polyverse token to rom\n");
-    return program_region(PV_FLASH_TARGET_OFFSET, PV_FLASH_SIZE, data, length);
-}
-
 void write_config(const uint8_t* data, size_t length) {
     printf("storing config to rom\n");
     program_region(FLASH_TARGET_OFFSET, FLASH_SIZE, data, length);
@@ -432,6 +423,11 @@ int unmarshal_network_config(
                 out->device.opts = itr.pay[1];
                 continue;
             }
+
+            if (field_number == FIELD_DEVICE_SYNC_PERIOD && itr.len == 3) {
+                out->device.sync_period = itr.pay[1] << 8 | itr.pay[2];
+                continue;
+            }
         }
     }
 
@@ -566,21 +562,30 @@ void retrieve_networking_config(network_setup *out) {
     unmarshal_network_config(secrets_buffer+3,data_length,board_id.id,out);
 }
 
-uint8_t stored_device_options(void) {
+// This device's settings in the stored config; all 0 if none is stored.
+static device_config stored_device(void) {
     // Static: a config is up to PKT_CONFIG_MAX bytes, too big for core 0's stack.
     static uint8_t config[FLASH_SIZE];
+    network_setup setup;
+    memset(&setup, 0, sizeof setup);
     uint8_t header[3];
     read_config(header, 3);
     uint16_t data_length = stored_length(header, FLASH_SIZE);
-    if (data_length == 0) return 0;
+    if (data_length == 0) return setup.device;
     read_config(config, data_length + 3);
 
     pico_unique_board_id_t board_id;
     pico_get_unique_board_id(&board_id);
-    network_setup setup;
-    memset(&setup, 0, sizeof setup);
     unmarshal_network_config(config + 3, data_length, board_id.id, &setup);
-    return setup.device.opts;
+    return setup.device;
+}
+
+uint8_t stored_device_options(void) {
+    return stored_device().opts;
+}
+
+uint16_t stored_sync_period(void) {
+    return stored_device().sync_period;
 }
 
 uint16_t retrieve_store(uint8_t* data_buffer) {

@@ -4,7 +4,7 @@
 /*
  * Protocol constants. PROTOCOL.md describes how they are used.
  *
- * The PKT_, MSG_, FIELD_, DEV_OPT_, NET_OPT_, NET_LEASE_, PWM_, SLIDER_, BUTTON_, VALUE_, PIN_, ADC_, GPI_,
+ * The PKT_, MSG_, FIELD_, DEV_OPT_, DEV_SYNC_, NET_OPT_, NET_LEASE_, PWM_, SLIDER_, BUTTON_, VALUE_, PIN_, ADC_, GPI_,
  * KEYBOARD_, MOUSE_, CORE_, LOGIC_, COMPARE_, DELAY_, SCALE_, COUNTER_, STEPPER_, SERVO_, NEOPIXEL_, DS18B20_,
  * ENCODER_, ULTRASONIC_, LIGHT_, SINE_, CLOCK_ and SUB_ constants are mirrored in
  * ui/content/protocol.js; `make test` fails if the two disagree.
@@ -129,6 +129,7 @@
 #define FIELD_DEVICE_NAME       0x01
 #define FIELD_DEVICE_NETWORK    0x02
 #define FIELD_DEVICE_OPTIONS    0x03    /* 1 byte, DEV_OPT_ bits; without it, 0 */
+#define FIELD_DEVICE_SYNC_PERIOD 0x04   /* 2 bytes: seconds between polyverse syncs; 0 or without it, polyverse's */
 #define FIELD_NETWORK_OPTIONS   0x00
 #define FIELD_NETWORK_NAME      0x01
 #define FIELD_NETWORK_SSID      0x02
@@ -140,6 +141,12 @@
 /* Device options (FIELD_DEVICE_OPTIONS) bit 0: 0 = TCP holds a small frame back while an
    earlier one is unacknowledged (Nagle's algorithm), 1 = each frame is sent at once. */
 #define DEV_OPT_NODELAY         0x01
+/* Bit 1: 1 = polyverse off: the device doesn't register or sync. 0 (and without the field) = on. */
+#define DEV_OPT_NO_POLYVERSE    0x02
+
+/* The polyverse sync period a device takes (FIELD_DEVICE_SYNC_PERIOD), in seconds. */
+#define DEV_SYNC_MIN_S          10
+#define DEV_SYNC_MAX_S          65535
 
 /* Network options (FIELD_NETWORK_OPTIONS) bit 0: 0 = start an access point, 1 = join a network. */
 #define NET_OPT_JOIN            0x01

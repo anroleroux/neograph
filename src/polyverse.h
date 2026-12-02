@@ -18,11 +18,16 @@
 // and, if it joined a network, start talking to polyverse.
 void polyverse_start(void);
 
+// Take the device's polyverse settings from the stored config at once: on or off
+// (DEV_OPT_NO_POLYVERSE) and the sync period (FIELD_DEVICE_SYNC_PERIOD). Called at
+// start, and when a browser changes them or saves a config.
+void polyverse_settings(void);
+
 // Core 0's main loop: make the next request when it is due, and act on an answer.
 void polyverse_task(void);
 
 // What it is doing, for the browser ("polyverse <status>" telemetry): "off",
-// "offline", "connecting", "unclaimed <code>", "claimed <name>" or "error <why>".
+// "offline", "disabled", "connecting", "unclaimed <code>", "claimed <name>" or "error <why>".
 const char *polyverse_status(void);
 
 // Called with a config packet (header included) polyverse sent and the device has

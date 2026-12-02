@@ -10,6 +10,9 @@
 #include "lwip/netif.h"
 #include "lwip/apps/mdns.h"
 #include "mbedtls/ssl.h"
+#include "mbedtls/sha256.h"
+#include "pico/bootrom.h"
+#include "hardware/regs/otp_data.h"
 
 #include "polyverse.h"
 #include "polyverse/pv_proto.h"
@@ -41,15 +44,13 @@
 
 void (*polyverse_on_config)(const uint8_t *packet, size_t len);
 
-// The device token in flash (PV_FLASH_TARGET_OFFSET), for the polyverse it was issued by.
-typedef struct {
-    uint32_t magic;
-    uint8_t env;
-    char token[PV_TOKEN_MAX];
-} pv_store;
-#define PV_STORE_MAGIC      0x31545650u     // "PVT1"
+// What the device token is derived from, with the chip's private random ID. Changing
+// it changes every device's token: a claimed device would then be refused (409).
+#define PV_TOKEN_SALT       "neoGraph polyverse device token 1"
 
-static enum { OFF, OFFLINE, IDLE, BUSY } state = OFF;
+// OFF: not built in, or no host. OFFLINE: not on a network. DISABLED: turned off in its
+// settings (DEV_OPT_NO_POLYVERSE).
+static enum { OFF, OFFLINE, DISABLED, IDLE, BUSY } state = OFF;
 typedef enum { REGISTER, SYNC } pv_action;
 static pv_action next_action = REGISTER;
 static absolute_time_t next_at;
@@ -61,6 +62,8 @@ static char board_id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 static char mdns_name[16];                  // neograph-xxxx
 static char hostname[24];                   // neograph-xxxx.local
 static char token[PV_TOKEN_MAX];
+static bool enabled = true;                 // not DEV_OPT_NO_POLYVERSE
+static uint16_t period;                     // seconds between syncs (FIELD_DEVICE_SYNC_PERIOD); 0: polyverse's
 
 static bool claimed;
 static char code[PV_CODE_MAX];              // the claim code, while unclaimed
@@ -92,24 +95,36 @@ const char *polyverse_status(void) {
     return status;
 }
 
-/* ── Flash ────────────────────────────────────────────────────────────────── */
+/* ── The device token ─────────────────────────────────────────────────────── */
 
-static void load_token(void) {
-    static pv_store rec;
-    read_polyverse((uint8_t *)&rec, sizeof rec);
-    token[0] = '\0';
-    if (rec.magic == PV_STORE_MAGIC && rec.env == POLYVERSE_ENV && memchr(rec.token, '\0', sizeof rec.token))
-        strcpy(token, rec.token);
-    printf("polyverse: %s\n", token[0] ? "device token found" : "no device token yet");
-}
-
-static void save_token(const char *t) {
-    static pv_store rec;
-    memset(&rec, 0, sizeof rec);
-    rec.magic = PV_STORE_MAGIC;
-    rec.env = POLYVERSE_ENV;
-    strncpy(rec.token, t, sizeof rec.token - 1);
-    if (write_polyverse((const uint8_t *)&rec, sizeof rec)) strcpy(token, rec.token);
+// The device's secret for polyverse, from the chip itself: SHA-256 of a salt, the
+// RP2350's private random ID (OTP rows RANDID0-7, set at the factory) and its board ID,
+// as 64 hex digits. The same on every boot, whatever has been flashed or erased, so a
+// claimed device that was wiped carries on as itself. Only code running on the chip, or
+// a computer it is plugged into in BOOTSEL mode, can read the random ID.
+static void derive_token(void) {
+    uint16_t randid[8];
+    otp_cmd_t cmd = { .flags = OTP_DATA_RANDID0_ROW | OTP_CMD_ECC_BITS };
+    int rc = rom_func_otp_access((uint8_t *)randid, sizeof randid, cmd);
+    if (rc != BOOTROM_OK) {
+        // Without one, pv-device issues a token, kept until the next restart.
+        printf("polyverse: couldn't read the chip's random ID (%d)\n", rc);
+        token[0] = '\0';
+        return;
+    }
+    static uint8_t input[sizeof PV_TOKEN_SALT + sizeof randid + sizeof board_id];
+    size_t n = 0;
+    memcpy(input + n, PV_TOKEN_SALT, sizeof PV_TOKEN_SALT - 1);
+    n += sizeof PV_TOKEN_SALT - 1;
+    memcpy(input + n, randid, sizeof randid);
+    n += sizeof randid;
+    memcpy(input + n, board_id, strlen(board_id));
+    n += strlen(board_id);
+    uint8_t hash[32];
+    mbedtls_sha256(input, n, hash, 0);
+    for (int i = 0; i < 32; i++) sprintf(token + 2 * i, "%02x", hash[i]);
+    memset(input, 0, sizeof input);
+    memset(randid, 0, sizeof randid);
 }
 
 /* ── One HTTPS request ────────────────────────────────────────────────────── */
@@ -387,7 +402,8 @@ static void handle_answer(void) {
     }
 
     failures = 0;
-    if (r.token[0]) save_token(r.token);
+    // A pv-device that issues tokens instead of taking the device's: use its, until restart.
+    if (r.token[0]) snprintf(token, sizeof token, "%s", r.token);
     bool was_claimed = claimed;
     claimed = r.claimed;
     if (in_flight == SYNC) {
@@ -406,7 +422,7 @@ static void handle_answer(void) {
         set_status("unclaimed", code);
     }
 
-    int poll = r.poll_seconds ? r.poll_seconds : PV_POLL_S;
+    int poll = period ? period : r.poll_seconds ? r.poll_seconds : PV_POLL_S;
     if (r.config_id && r.config_id != refused_id) {
         const char *why = NULL;
         if (apply(&r, &why)) {
@@ -491,17 +507,52 @@ void polyverse_start(void) {
         return;
     }
 
-    load_token();
+    derive_token();
     printf("polyverse: board %s, %s, %s\n", board_id, host, POLYVERSE_ENV ? "production" : "staging");
-    set_status("connecting", NULL);
-    state = IDLE;
+    state = DISABLED;
+    enabled = false;
     schedule(REGISTER, 0);
+    polyverse_settings();
+}
+
+void polyverse_settings(void) {
+    bool on = !(stored_device_options() & DEV_OPT_NO_POLYVERSE);
+    uint16_t p = stored_sync_period();
+    if (p && p < DEV_SYNC_MIN_S) p = DEV_SYNC_MIN_S;
+    bool new_period = p != period;
+    period = p;
+    if (state == OFF || state == OFFLINE) {
+        enabled = on;
+        return;
+    }
+    if (!on) {
+        if (enabled) printf("polyverse: turned off\n");
+        enabled = false;            // a request in flight finishes; polyverse_task then stops
+        if (state == IDLE) state = DISABLED;
+        if (state == DISABLED) set_status("disabled", NULL);
+        return;
+    }
+    if (!enabled) {
+        printf("polyverse: turned on\n");
+        enabled = true;
+        set_status("connecting", NULL);
+        if (state == DISABLED) state = IDLE;
+        schedule(next_action, 0);
+    } else if (new_period && state == IDLE && next_action == SYNC) {
+        schedule(SYNC, period ? period : PV_POLL_S);
+    }
+    if (period) printf("polyverse: syncing every %u s\n", period);
 }
 
 void polyverse_task(void) {
     if (state == BUSY) {
         if (!finished && time_reached(deadline)) end_request("no answer in time");
         if (finished) handle_answer();
+        return;
+    }
+    if (state == IDLE && !enabled) {
+        state = DISABLED;
+        set_status("disabled", NULL);
         return;
     }
     if (state == IDLE && time_reached(next_at)) begin(next_action);

@@ -261,7 +261,7 @@ Core 0 sends the most recently connected client WebSocket text frames:
 | `uptime N` | Uptime in 1.2 s ticks (integer), from core 1's [uptime word](#core-1--core-0) |
 | `sig I O V` | The value V of output O of element `nI`: a [signal](#signals) of the program core 1 runs, in its unit (°C, volts, 0 to 1), up to 4 significant digits |
 | `clock S` | What internet time is doing for the device's [clock](#clocks): `off`, `offline`, `waiting` or `synced`. Sent while the config has a clock, each second and when it changes |
-| `polyverse S` | What the device is doing with [polyverse](#polyverse): `off`, `offline`, `connecting`, `unclaimed <code>`, `claimed <name>` or `error <why>` (the rest of the line). Sent each second and when it changes |
+| `polyverse S` | What the device is doing with [polyverse](#polyverse): `off`, `disabled`, `offline`, `connecting`, `unclaimed <code>`, `claimed <name>` or `error <why>` (the rest of the line). Sent each second and when it changes |
 
 - **Signals.** Every 100 ms core 0 reads the signals of the program core 1 runs, and
   sends a `sig` frame for each one whose value has changed; every second, and when
@@ -2049,6 +2049,7 @@ Four element types describe devices and networks. The payload of each starts wit
 | | `01` name | `FIELD_DEVICE_NAME` | ASCII, up to 31 bytes | config |
 | | `02` network | `FIELD_DEVICE_NETWORK` | 2-byte network ID | config |
 | | `03` options | `FIELD_DEVICE_OPTIONS` | 1 byte, see below | config |
+| | `04` polyverse sync period | `FIELD_DEVICE_SYNC_PERIOD` | 2 bytes, seconds, most significant first; `0` = polyverse's (30 s) | config |
 | `B2`/`B3` network | `00` options | `FIELD_NETWORK_OPTIONS` | 1 byte, see below | config |
 | | `01` name | `FIELD_NETWORK_NAME` | ASCII, up to 31 bytes | config |
 | | `02` SSID | `FIELD_NETWORK_SSID` | ASCII, up to 31 bytes | config |
@@ -2066,8 +2067,19 @@ frame is sent at once, in a packet and a TCP segment of its own (lwIP has
 can use up while a packet is lost; a frame that then can't be queued is dropped. The
 UI's switch for it is in the device's row of the Network view. Unlike the other
 networking fields the device takes it at once, on the open connections and new ones
-(`tcp_server_set_nodelay`), and again at boot and when a config is saved. Other bits
-are unused.
+(`tcp_server_set_nodelay`), and again at boot and when a config is saved.
+
+Device options, bit 1 (`DEV_OPT_NO_POLYVERSE`): `0` = the device talks to
+[polyverse](#polyverse), as it does without the field; `1` = it doesn't register or
+sync. With the sync period (`FIELD_DEVICE_SYNC_PERIOD`, `DEV_SYNC_MIN_S` 10 to
+`DEV_SYNC_MAX_S` 65535 s; a shorter one is taken as 10) it is set in the device's row of
+the Network view, shown while polyverse is built in, and the device takes both at
+once (`polyverse_settings`), at boot and when a config is saved. Other bits are unused.
+
+```hex example=polyverse-settings
+0B 00 08                                        # Update config field, 8 bytes
+B1 00 00 00 03  04 00 3C                        # device 0: sync with polyverse every 60 s
+```
 
 Network options, bit 0 (`NET_OPT_JOIN`): `0` = start an access point (with a DHCP
 server) using the SSID and password; `1` = join an existing network. Other bits are
@@ -2109,10 +2121,6 @@ included, at the end of flash:
 |---|---|---|---|
 | Config | −4096 | 4096 bytes | Everything except passwords; sent to the UI on connect |
 | Secrets | −4352 | 256 bytes | `B3` password fields; never sent to the UI |
-| polyverse | −12288 | 4096 bytes | The [polyverse](#polyverse) device token, and the polyverse (staging or production) it is for; never sent to the UI |
-
-Flash is erased a 4096-byte sector at a time, so erasing the secrets clears the whole
-sector below the config's; the polyverse token has the sector below that.
 
 On boot, if the config region does not start with `0A`, the device writes a default
 config and default secrets:
@@ -2818,8 +2826,19 @@ and read in `src/polyverse/pv_proto.c`, which `make test` tests on the host
   `make ca-bundle` refreshes it) and name the host. The device has no calendar, so a
   certificate's dates aren't checked.
 - **Who it is.** Every request carries `env`, `board_id` (the board's unique ID,
-  upper-case hex), `token` once it has one, `firmware` (`git describe` of the build),
-  `lan_ip` (its address on the network it joined) and `hostname`.
+  upper-case hex), `token`, `firmware` (`git describe` of the build), `lan_ip` (its
+  address on the network it joined) and `hostname`.
+- **Its token comes from the chip**, not from flash: SHA-256 of a fixed salt, the
+  RP2350's private 128-bit random ID (OTP rows `RANDID0`–`7`, set at the factory) and
+  its board ID, as 64 hex digits. It is the same on every boot whatever is flashed or
+  erased, so a claimed device rejoins by itself after a reflash or a wiped flash. The
+  random ID never leaves the chip; reading it takes code running on it, or a computer
+  it is plugged into in BOOTSEL mode, so knowing the token takes having had the device
+  in hand, as claiming does. pv-device keeps the token a device brings; one that
+  issues its own instead (`device_token`) is used until the next restart.
+- **On or off, and how often**, in the device's settings (`DEV_OPT_NO_POLYVERSE`,
+  `FIELD_DEVICE_SYNC_PERIOD`, see [Networking](#networking)). Off, it makes no
+  requests at all; a request in flight finishes.
 - **On the LAN by name.** At startup the device answers mDNS as
   `neograph-xxxx.local`, the last four hex digits of its board ID, and announces an
   `_http._tcp` service (as its own access point too). polyverse links to it.
@@ -2837,11 +2856,11 @@ sequenceDiagram
     end
 ```
 
-1. **Register** at startup, with the token in flash if there is one for this
-   `POLYVERSE_ENV`. A new `device_token` in the answer is written to flash
-   ([Storage](#storage)). While the device is unclaimed it gets a claim code, good for
-   an hour; it is printed on the serial console and shown in the Network view (below).
-2. **Sync** every `poll_seconds` (30). It says the device is still there, and its
+1. **Register** at startup (or when turned on), with its token. While the device is
+   unclaimed it gets a claim code, good for an hour; it is printed on the serial
+   console and shown in the Network view (below). A claimed device just carries on.
+2. **Sync** every sync period: the device's own if it has one, otherwise
+   `poll_seconds` (30). It says the device is still there, and its
    address. When pv-device issues a new claim code (the last one lapsed), the device
    shows that.
 3. **Backup.** While the device is claimed, a sync carries its graph, `backup`, as a
@@ -2859,13 +2878,14 @@ sequenceDiagram
    apply is logged and not tried again until restart; polyverse keeps showing it as
    not yet on the device.
 5. **Errors.** A sync answered 401 (the token isn't this device's) registers again. A
-   register answered 409 means the device is claimed but lost its token (flash
-   wiped): its owner removes it in polyverse, and the device tries again every
-   5 minutes. 429 waits a minute. Anything else, or no answer in 30 s, is retried after
+   register answered 409 means the device is claimed with another token (one
+   pv-device issued before it took devices' own, or a different salt): its owner
+   removes it in polyverse, and the device tries again every 5 minutes. 429 waits a minute. Anything else, or no answer in 30 s, is retried after
    15 s, doubling to 5 minutes.
 
 The Network view shows what the device says (`polyverse S` telemetry) under the device:
-nothing while polyverse is `off`, "join a WiFi network to use it" when `offline`, the
+nothing while polyverse is `off` (not built in), "off on this device" when `disabled`
+in its settings, "join a WiFi network to use it" when `offline`, the
 claim code while `unclaimed`, the name it was given once `claimed`, and the reason for
 an `error`.
 
@@ -2964,6 +2984,9 @@ Current behaviour that is probably not intended. Each one is a candidate for its
     graph file); it says so on the serial console only.
 23. **Certificates' dates aren't checked**, as the device has no calendar until
     internet time sets its clock.
+24. **A device's token never changes.** Whoever once had the device in hand can work
+    its token out, and so act as the device to polyverse after it changes hands:
+    send backups for it, and receive the configs its new owner sends it.
 
 ---
 

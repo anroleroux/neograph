@@ -944,6 +944,32 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
     expect(await page.locator('.device-option input').isChecked(), 'Send at once does not show on');
     packets.push(...options);
 
+    // polyverse: its settings show once the device says it is built in. Off, then on
+    // again (the options keep Send at once), then a sync period of 60 s, one too short
+    // (refused, nothing sent), and empty for polyverse's own.
+    expect(await page.locator('.device-period').count() === 0, 'polyverse settings show before the device mentions polyverse');
+    await page.evaluate(() => window.__ws.receive('polyverse unclaimed K7Q-4MX'));
+    expect((await page.locator('.device-polyverse').innerText()).includes('K7Q-4MX'), 'the claim code does not show');
+    for (const on of [false, true]) {
+        await page.evaluate((on) => {
+            const box = document.querySelectorAll('.device-option input')[1];
+            box.checked = on;
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+        }, on);
+    }
+    for (const value of ['60', '5', '']) {
+        await page.evaluate((value) => {
+            const input = document.querySelector('.device-period input');
+            input.value = value;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }, value);
+    }
+    const pv = await sent(page);
+    expect(pv.map(hex).join() === ['0b0007b100000002' + '0303', '0b0007b100000002' + '0301',
+            '0b0008b100000003' + '04003c', '0b0008b100000003' + '040000'].join(),
+        'the polyverse setting updates were ' + pv.map(hex));
+    packets.push(...pv);
+
     // Saving the graph sends the networking messages back: with the updates in them.
     await page.locator('#graph .write svg').dispatchEvent('click');
     const withAddresses = await sent(page);

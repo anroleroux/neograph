@@ -22,7 +22,7 @@ It allows you to interact with the controller through a browser — defining con
 - **USB Mouse:**  
   It is also a USB mouse: a mouse node is a touch pad in the browser, with buttons, scroll strips and multi-finger gestures you can set up for programs like Blender (Shift+middle-drag to pan).  
 - **polyverse:**  
-  On a WiFi network, the controller registers with [polyverse](https://anroleroux.co.za/polyverse/) and shows a claim code. Claim it there to back its graph up and send it new ones from anywhere. It is also on the network by name, `http://neograph-xxxx.local`.  
+  On a WiFi network, the controller registers with [polyverse](https://anroleroux.co.za/polyverse/) and shows a claim code. Claim it there to back its graph up and send it new ones from anywhere. Its identity comes from the chip, so a claimed controller rejoins by itself after any reflash. Syncing can be turned off, or its period set, in the Network view. It is also on the network by name, `http://neograph-xxxx.local`.  
 - **Built-in WiFi Access Point:**  
   Connect directly to the controller’s WiFi network — no external router required.
 

@@ -53,6 +53,7 @@ function networkingTemplate(state) {
                         onchange="setDeviceOption(${nindex},${dindex},DEV_OPT_NODELAY,this.checked)" />
                     Send at once (Nagle off)
                 </label>
+                ${polyverseSettings(nindex,dindex,device)}
                 ${device.message ? `<p class="device-message" role="alert">${escapeHtml(device.message)}</p>` : ""}
                 ${polyverseLine(device.polyverse)}
             </div>
@@ -70,6 +71,27 @@ function networkingTemplate(state) {
     // What the device says about polyverse, where its owner claims it, backs its graph
     // up and sends it new ones. Nothing while it isn't built in or connected.
     const POLYVERSE_URL = "https://anroleroux.co.za/polyverse/";
+    // Whether the device talks to polyverse, and how often: shown while polyverse is
+    // built into its firmware. Both take effect at once.
+    const polyverseSettings = (nindex,dindex,device) => {
+        if (!device.polyverse || device.polyverse === "off") return "";
+        const on = !(device.options & DEV_OPT_NO_POLYVERSE);
+        const disabled = device.state === "connected" ? "" : "disabled";
+        return `
+                <label class="device-option" title="Register with polyverse and sync with it: back the graph up, and take configs sent from there.">
+                    <input type="checkbox" ${on ? "checked" : ""} ${disabled}
+                        onchange="setDeviceOption(${nindex},${dindex},DEV_OPT_NO_POLYVERSE,!this.checked)" />
+                    Sync with polyverse
+                </label>
+                <label class="device-option device-period" title="Seconds between syncs, ${DEV_SYNC_MIN_S} or more. Empty: polyverse's (30 s).">
+                    every
+                    <input type="number" min="${DEV_SYNC_MIN_S}" max="${DEV_SYNC_MAX_S}" step="1" placeholder="30"
+                        value="${device.syncPeriod || ""}" ${on && !disabled ? "" : "disabled"}
+                        onchange="setSyncPeriod(${nindex},${dindex},this)" />
+                    s
+                </label>`;
+    };
+
     const polyverseLine = (status) => {
         const [state, ...rest] = (status || "").split(" ");
         const text = escapeHtml(rest.join(" "));
@@ -81,6 +103,7 @@ function networkingTemplate(state) {
                 ? `${link}: claim code <strong class="claim-code">${text}</strong>. Enter it under Add a device.`
                 : `${link}: not claimed yet.`,
             claimed: `${link}: linked as <strong>${text}</strong>.`,
+            disabled: `${link}: off on this device.`,
             error: `${link}: ${text}`,
         }[state];
         return line ? `<p class="device-polyverse">${line}</p>` : "";
@@ -143,7 +166,8 @@ const networks = mount(document.getElementById("network"), [
                 ip:location.host,
                 state:"disconnected",   // "connecting", "connected"
                 message:"",             // why the last connection failed or ended
-                polyverse:""            // what it says about polyverse ("polyverse <status>" telemetry)
+                polyverse:"",           // what it says about polyverse ("polyverse <status>" telemetry)
+                syncPeriod:0            // seconds between polyverse syncs; 0: polyverse's
             }
         ],
         fields:{options:FIELD_NETWORK_OPTIONS, name:FIELD_NETWORK_NAME, ssid:FIELD_NETWORK_SSID, password:FIELD_NETWORK_PASSWORD,
@@ -212,6 +236,26 @@ function setDeviceOption(netID, devID, option, on) {
     device.options = on ? device.options | option : device.options & ~option;
     const data = new Uint8Array([PKT_UPDATE_CONFIG, 0, MSG_HEADER_LEN + 2,
         MSG_DEVICE_FIELD, 0, (device.id >> 8) & 0xFF, device.id & 0xFF, 2, FIELD_DEVICE_OPTIONS, device.options]);
+    console.log(data); //debug
+    socket.send(data); //online
+    if (gfig) gfig = configSetField(gfig, data.slice(PKT_HEADER_LEN));
+}
+
+// Set how often the device syncs with polyverse: whole seconds from DEV_SYNC_MIN_S,
+// or empty for polyverse's own period. The device takes it at once.
+function setSyncPeriod(netID, devID, input) {
+    const device = networks[netID].devices[devID];
+    const text = input.value.trim();
+    const seconds = text === "" ? 0 : Math.round(Number(text));
+    if (text !== "" && !(seconds >= DEV_SYNC_MIN_S && seconds <= DEV_SYNC_MAX_S)) {
+        input.setAttribute('aria-invalid', 'true');
+        input.title = `Whole seconds, ${DEV_SYNC_MIN_S} to ${DEV_SYNC_MAX_S}; empty for polyverse's 30 s`;
+        return;
+    }
+    device.syncPeriod = seconds;
+    const data = new Uint8Array([PKT_UPDATE_CONFIG, 0, MSG_HEADER_LEN + 3,
+        MSG_DEVICE_FIELD, 0, (device.id >> 8) & 0xFF, device.id & 0xFF, 3, FIELD_DEVICE_SYNC_PERIOD,
+        (seconds >> 8) & 0xFF, seconds & 0xFF]);
     console.log(data); //debug
     socket.send(data); //online
     if (gfig) gfig = configSetField(gfig, data.slice(PKT_HEADER_LEN));
@@ -374,6 +418,7 @@ function unmarshalConfigs(binary) {
             const devId = device.id;
             networks[0].devices[0].id = devId;
             networks[0].devices[0].options = 0;     // not in the config: none
+            networks[0].devices[0].syncPeriod = 0;  // not in the config: polyverse's
 
             let iElm = 0;
             while (iElm < configs[MSG_DEVICE_FIELD].length) {
@@ -395,6 +440,10 @@ function unmarshalConfigs(binary) {
 
                     case FIELD_DEVICE_OPTIONS:
                         if (devParam.len === 2) networks[0].devices[0].options = devParam.pay[1];
+                        break;
+
+                    case FIELD_DEVICE_SYNC_PERIOD:
+                        if (devParam.len === 3) networks[0].devices[0].syncPeriod = devParam.pay[1] << 8 | devParam.pay[2];
                         break;
                 
                     default:
