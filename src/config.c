@@ -98,6 +98,15 @@ void write_secrets(const uint8_t* data, size_t length) {
     program_region(SECURE_FLASH_TARGET_OFFSET, SECURE_FLASH_SIZE, data, length);
 }
 
+void read_polyverse(uint8_t *buffer, size_t len) {
+    memcpy(buffer, (const uint8_t *)(XIP_BASE + PV_FLASH_TARGET_OFFSET), len);
+}
+
+bool write_polyverse(const uint8_t *data, size_t length) {
+    printf("storing polyverse token to rom\n");
+    return program_region(PV_FLASH_TARGET_OFFSET, PV_FLASH_SIZE, data, length);
+}
+
 void write_config(const uint8_t* data, size_t length) {
     printf("storing config to rom\n");
     program_region(FLASH_TARGET_OFFSET, FLASH_SIZE, data, length);

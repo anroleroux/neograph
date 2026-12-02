@@ -29,6 +29,8 @@ add_executable(twitcher
     src/timesync.c
     src/keyboard.c
     src/mouse.c
+    src/polyverse.c
+    src/polyverse/pv_proto.c
     src/usb_descriptors.c
     src/networking/dhcpserver.c
     src/networking/ws_frame.c
@@ -37,8 +39,26 @@ add_executable(twitcher
 # NeoPixels (src/neopixel.c) are driven by a PIO program.
 pico_generate_pio_header(twitcher ${CMAKE_CURRENT_LIST_DIR}/src/ws2812.pio)
 
+# polyverse (src/polyverse.c): the Supabase project its pv-device function runs in
+# (empty: off), and which polyverse, 0 staging or 1 production. The Makefile sets them.
+set(POLYVERSE_URL "" CACHE STRING "polyverse's Supabase project URL; empty turns polyverse off")
+set(POLYVERSE_ENV 0 CACHE STRING "polyverse environment: 0 staging, 1 production")
+
+# The firmware's version, as polyverse shows it: the commit it was built from.
+execute_process(COMMAND git describe --tags --always --dirty
+    WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
+    OUTPUT_VARIABLE FIRMWARE_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if (NOT FIRMWARE_VERSION)
+    set(FIRMWARE_VERSION "dev")
+endif()
+
 target_compile_definitions(twitcher PRIVATE
     CYW43_COUNTRY_CODE=CYW43_COUNTRY_SOUTH_AFRICA
+    POLYVERSE_URL="${POLYVERSE_URL}"
+    POLYVERSE_ENV=${POLYVERSE_ENV}
+    FIRMWARE_VERSION="${FIRMWARE_VERSION}"
+    # altcp_tls accepts any certificate unless told otherwise.
+    ALTCP_MBEDTLS_AUTHMODE=MBEDTLS_SSL_VERIFY_REQUIRED
 )
 
 target_include_directories(twitcher PRIVATE
@@ -56,6 +76,8 @@ target_link_libraries(twitcher
     pico_multicore
     pico_cyw43_arch_lwip_poll
     pico_lwip_sntp
+    pico_lwip_mbedtls
+    pico_lwip_mdns
     m
 )
 
@@ -70,5 +92,9 @@ pico_enable_stdio_uart(twitcher 0)
 # its descriptors file skips them when it sees LIB_TINYUSB_DEVICE.
 set_source_files_properties(${PICO_SDK_PATH}/src/rp2_common/pico_stdio_usb/stdio_usb_descriptors.c
     PROPERTIES COMPILE_DEFINITIONS LIB_TINYUSB_DEVICE=1)
+
+# lwIP's TLS layer ignores some return values.
+set_source_files_properties(${PICO_LWIP_PATH}/src/apps/altcp_tls/altcp_tls_mbedtls.c
+    PROPERTIES COMPILE_OPTIONS "-Wno-unused-result")
 
 pico_add_extra_outputs(twitcher)

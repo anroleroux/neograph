@@ -26,20 +26,29 @@ endef
 # Strip a //NAME-start … //NAME-end block and every //NAME line from the JS.
 strip_markers = @sed -i -e '/\/\/$(1)-start$$/,/\/\/$(1)-end$$/d' -e '/\/\/$(1)$$/d' ui/dist/index.js
 
+# polyverse (anroleroux.co.za/polyverse), where a device on a network registers so
+# its owner can claim it, back its graph up and send it a new one (src/polyverse.c).
+# POLYVERSE_URL is the Supabase project its pv-device function runs in; empty turns
+# polyverse off. POLYVERSE_ENV is the polyverse it registers with: 0 staging (the one
+# deployed now), 1 production.
+POLYVERSE_URL ?= https://hbiyyreqmliesghdclpg.supabase.co
+POLYVERSE_ENV ?= 0
+
 # Gzip the composed page into a C header and build the firmware.
 define firmware
 	gzip -k -9 -f ui/dist/index.html
 	xxd -i ui/dist/index.html.gz > src/ui_dist_index_html_gz.h
-	cd build && cmake -DPICO_BOARD=pico2_w .. && $(MAKE)
+	mkdir -p build && cd build && cmake -DPICO_BOARD=pico2_w -DPOLYVERSE_URL="$(POLYVERSE_URL)" -DPOLYVERSE_ENV=$(POLYVERSE_ENV) .. && $(MAKE)
 endef
 
-.PHONY: test ui-test protocol-check uidev uihw hwdev build flash clean
+.PHONY: test ui-test protocol-check uidev uihw hwdev build flash clean ca-bundle
 
 # Unit tests, plus the checks that keep PROTOCOL.md and the C/JS constants honest.
-test: protocol-check test_runner test_protocol test_ws_frame
+test: protocol-check test_runner test_protocol test_ws_frame test_pv_proto
 	./test_runner
 	./test_protocol
 	./test_ws_frame
+	./test_pv_proto
 
 protocol-check:
 	@awk -f make/check-constants.awk src/protocol.h ui/content/protocol.js
@@ -89,6 +98,9 @@ check_packets: src/config/config_iterator.c src/program.c src/light.c tests/chec
 test_ws_frame: src/networking/ws_frame.c tests/test_ws_frame.c tests/unity.c src/networking/ws_frame.h
 	gcc $(TEST_CFLAGS) $(filter %.c,$^) -o $@
 
+test_pv_proto: src/polyverse/pv_proto.c src/config/config_iterator.c tests/test_pv_proto.c tests/unity.c src/polyverse/pv_proto.h src/protocol.h
+	gcc $(TEST_CFLAGS) $(filter %.c,$^) -o $@
+
 # The `hex example=` / `fifo example=` blocks in PROTOCOL.md, as C arrays.
 tests/protocol_examples.h: PROTOCOL.md make/examples.awk
 	awk -f make/examples.awk PROTOCOL.md > $@.tmp && mv $@.tmp $@
@@ -96,10 +108,14 @@ tests/protocol_examples.h: PROTOCOL.md make/examples.awk
 ui/content/components.js: $(wildcard ui/content/components/*.js)
 	$(call compose,ui/content/components/components.js,make/js-comp.map,ui/content/components.js)
 
+# Refresh the root certificates the device trusts for polyverse (src/polyverse/pv_ca.h).
+ca-bundle:
+	./make/ca-bundle.sh
+
 flash:
 	cp build/twitcher.uf2 /media/anro/RP2350/twitcher.uf2
 
 clean:
 	rm -rf ui/dist
 	rm -f ui/content/components.js
-	rm -f test_runner test_protocol test_ws_frame check_packets tests/protocol_examples.h
+	rm -f test_runner test_protocol test_ws_frame test_pv_proto check_packets tests/protocol_examples.h

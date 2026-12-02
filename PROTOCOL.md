@@ -10,6 +10,7 @@ flowchart LR
     C0 -- "Part 3: program in shared RAM,<br/>FIFO words" --- C1["Core 1<br/>runs the graph: GPIO, PWM,<br/>ADC, temperature"]
     C0 --- F[("Flash<br/>Part 2: config")]
     C0 -- "USB keyboard and mouse" --- PC["PC"]
+    C0 -- "HTTPS: register, sync" --- PV["polyverse<br/>(pv-device)"]
 ```
 
 | Part | What it covers | Code |
@@ -19,6 +20,7 @@ flowchart LR
 | [3. Core 0 ↔ core 1](#part-3-core-0--core-1) | The program core 1 runs, and the words between the two RP2350 cores | `src/program.c`, `src/hwman.c`, `src/main.c`, `src/config.c` |
 | [USB keyboards](#usb-keyboards) | Keystrokes typed to the PC the device is plugged into | `src/keyboard.c`, `src/usb_descriptors.c`, `ui/content/components/keyboard.js` |
 | [USB mice](#usb-mice) | A touch pad in the browser that moves the pointer of the PC the device is plugged into | `src/mouse.c`, `src/usb_descriptors.c`, `ui/content/components/mouse.js` |
+| [polyverse](#polyverse) | Registering with polyverse, where its owner claims it, backs its graph up and sends it new ones | `src/polyverse.c`, `src/polyverse/pv_proto.c` |
 
 ## Conventions
 
@@ -259,6 +261,7 @@ Core 0 sends the most recently connected client WebSocket text frames:
 | `uptime N` | Uptime in 1.2 s ticks (integer), from core 1's [uptime word](#core-1--core-0) |
 | `sig I O V` | The value V of output O of element `nI`: a [signal](#signals) of the program core 1 runs, in its unit (°C, volts, 0 to 1), up to 4 significant digits |
 | `clock S` | What internet time is doing for the device's [clock](#clocks): `off`, `offline`, `waiting` or `synced`. Sent while the config has a clock, each second and when it changes |
+| `polyverse S` | What the device is doing with [polyverse](#polyverse): `off`, `offline`, `connecting`, `unclaimed <code>`, `claimed <name>` or `error <why>` (the rest of the line). Sent each second and when it changes |
 
 - **Signals.** Every 100 ms core 0 reads the signals of the program core 1 runs, and
   sends a `sig` frame for each one whose value has changed; every second, and when
@@ -2106,6 +2109,10 @@ included, at the end of flash:
 |---|---|---|---|
 | Config | −4096 | 4096 bytes | Everything except passwords; sent to the UI on connect |
 | Secrets | −4352 | 256 bytes | `B3` password fields; never sent to the UI |
+| polyverse | −12288 | 4096 bytes | The [polyverse](#polyverse) device token, and the polyverse (staging or production) it is for; never sent to the UI |
+
+Flash is erased a 4096-byte sector at a time, so erasing the secrets clears the whole
+sector below the config's; the polyverse token has the sector below that.
 
 On boot, if the config region does not start with `0A`, the device writes a default
 config and default secrets:
@@ -2790,6 +2797,78 @@ while core 1 waited to send an LED tag, neither would take the other's words. So
 
 ---
 
+## polyverse
+
+[polyverse](https://anroleroux.co.za/polyverse/) is the web app where a user finds,
+claims, backs up and configures their neoGraph devices (the `anroleroux/polyverse`
+repository). A device that has joined a network (`NET_OPT_JOIN`) talks to its
+`pv-device` edge function over HTTPS (`src/polyverse.c`); one that is its own access
+point has no internet and doesn't. The JSON, the HTTP answer and graph files are built
+and read in `src/polyverse/pv_proto.c`, which `make test` tests on the host
+(`tests/test_pv_proto.c`).
+
+- **Built in** by `POLYVERSE_URL`, the Supabase project the function runs in, and
+  `POLYVERSE_ENV`, which polyverse: 0 staging, 1 production (Makefile variables;
+  `POLYVERSE_URL=` leaves polyverse out). Every request is a `POST` of JSON to
+  `<POLYVERSE_URL>/functions/v1/pv-device`, `Connection: close`, one at a time, from
+  core 0's main loop. It needs no key.
+- **TLS 1.2**, through lwIP's `altcp_tls` on mbedTLS. The server's certificate must
+  chain to one of the roots in `src/polyverse/pv_ca.h` (Let's Encrypt, Google Trust
+  Services, SSL.com: the authorities Cloudflare, in front of Supabase, uses;
+  `make ca-bundle` refreshes it) and name the host. The device has no calendar, so a
+  certificate's dates aren't checked.
+- **Who it is.** Every request carries `env`, `board_id` (the board's unique ID,
+  upper-case hex), `token` once it has one, `firmware` (`git describe` of the build),
+  `lan_ip` (its address on the network it joined) and `hostname`.
+- **On the LAN by name.** At startup the device answers mDNS as
+  `neograph-xxxx.local`, the last four hex digits of its board ID, and announces an
+  `_http._tcp` service (as its own access point too). polyverse links to it.
+
+```mermaid
+sequenceDiagram
+    participant D as Device (core 0)
+    participant P as pv-device
+    D->>P: register {env, board_id, token?, …}
+    P-->>D: {device_token?, claimed, claim_code?, poll_seconds}
+    Note over D: keeps a new token in flash,<br/>shows the claim code
+    loop every poll_seconds (30)
+        D->>P: sync {…, backup?, applied_config_id?}
+        P-->>D: {claimed, name, claim_code?, config?: {id, data}, backed_up}
+    end
+```
+
+1. **Register** at startup, with the token in flash if there is one for this
+   `POLYVERSE_ENV`. A new `device_token` in the answer is written to flash
+   ([Storage](#storage)). While the device is unclaimed it gets a claim code, good for
+   an hour; it is printed on the serial console and shown in the Network view (below).
+2. **Sync** every `poll_seconds` (30). It says the device is still there, and its
+   address. When pv-device issues a new claim code (the last one lapsed), the device
+   shows that.
+3. **Backup.** While the device is claimed, a sync carries its graph, `backup`, as a
+   [graph file](#graph-files) built from the stored config (its networking left out),
+   whenever it differs from the last one it sent since startup: the first sync after
+   it is claimed or started, and the first after a save. polyverse keeps a backup only
+   when the graph changed.
+4. **A config from polyverse.** A sync's `config` is a graph file the owner sent. The
+   device checks it as the Graph view's Import checks one (format, version, each
+   message whole hex, at least one node, `B0`–`B3` dropped), puts its messages after
+   its own networking messages, and if that fits `PKT_CONFIG_MAX`, stores and runs it as
+   if a browser had saved it (`apply_config`), and sends the new `0A` to every
+   connected browser, whose graph becomes it. The next sync, a second later, carries
+   `applied_config_id` to confirm it, and backs the new graph up. A config it can't
+   apply is logged and not tried again until restart; polyverse keeps showing it as
+   not yet on the device.
+5. **Errors.** A sync answered 401 (the token isn't this device's) registers again. A
+   register answered 409 means the device is claimed but lost its token (flash
+   wiped): its owner removes it in polyverse, and the device tries again every
+   5 minutes. 429 waits a minute. Anything else, or no answer in 30 s, is retried after
+   15 s, doubling to 5 minutes.
+
+The Network view shows what the device says (`polyverse S` telemetry) under the device:
+nothing while polyverse is `off`, "join a WiFi network to use it" when `offline`, the
+claim code while `unclaimed`, the name it was given once `claimed`, and the reason for
+an `error`.
+
 ## Known issues
 
 Current behaviour that is probably not intended. Each one is a candidate for its own fix.
@@ -2874,6 +2953,17 @@ Current behaviour that is probably not intended. Each one is a candidate for its
     home. An output driven by a control shows the control's state again once the
     control is operated. Core 0 sends the controls' signals (`sig`), but the UI
     doesn't use them yet.
+
+**polyverse**
+
+21. **Each sync is a new TLS connection.** The handshake runs on core 0, so every
+    30 s core 0 is busy for a moment: telemetry, the USB keyboard and mouse can pause
+    briefly. Core 1, and so the graph, runs on.
+22. **A config the device refuses stays "not yet on the device" in polyverse.** The
+    device has no way to tell pv-device why it didn't apply one (too large, not a
+    graph file); it says so on the serial console only.
+23. **Certificates' dates aren't checked**, as the device has no calendar until
+    internet time sets its clock.
 
 ---
 

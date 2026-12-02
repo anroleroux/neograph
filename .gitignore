@@ -9,3 +9,4 @@ test_ws_frame
 tests/protocol_examples.h
 check_packets
 node_modules/
+test_pv_proto

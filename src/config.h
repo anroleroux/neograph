@@ -10,6 +10,12 @@
 #define FLASH_TARGET_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SIZE)
 #define SECURE_FLASH_TARGET_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SIZE - SECURE_FLASH_SIZE)
 
+// polyverse's device token (src/polyverse.c), a sector of its own. Flash is erased a
+// 4 KB sector at a time, and erasing the secrets clears the whole sector below the
+// config's, so it goes in the sector below that.
+#define PV_FLASH_SIZE 0x1000
+#define PV_FLASH_TARGET_OFFSET (PICO_FLASH_SIZE_BYTES - 3 * 0x1000)
+
 _Static_assert(PKT_CONFIG_MAX == FLASH_SIZE, "the largest config packet is the flash config region");
 
 static const char ALPHABET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -51,5 +57,8 @@ uint16_t retrieve_store(uint8_t* data_buffer);
 // Set up core 1 (and the USB keyboards) from the stored config, if there is one.
 // Called once at boot, after core 1 is launched, so the graph runs without a browser.
 void apply_stored_config(void);
+// polyverse's flash sector: read len bytes, or write a record (at most PV_FLASH_SIZE).
+void read_polyverse(uint8_t *buffer, size_t len);
+bool write_polyverse(const uint8_t *data, size_t length);
 
 #endif

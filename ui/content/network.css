@@ -102,6 +102,22 @@
     max-width: 40ch;
 }
 
+/* What the device says about polyverse, and its claim code while unclaimed. */
+.network-box .device-polyverse {
+    margin-top: var(--step--2);
+    max-width: 40ch;
+}
+
+.network-box .device-polyverse a {
+    color: inherit;
+}
+
+.network-box .device-polyverse .claim-code {
+    font-family: ui-monospace, monospace;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+}
+
 /* Connecting: the switch pulses between disconnected red and connected green. */
 .network-box .device-connect.connecting .light {
     animation: connecting-pulse 0.8s ease-in-out infinite alternate;

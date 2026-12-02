@@ -54,6 +54,7 @@ function networkingTemplate(state) {
                     Send at once (Nagle off)
                 </label>
                 ${device.message ? `<p class="device-message" role="alert">${escapeHtml(device.message)}</p>` : ""}
+                ${polyverseLine(device.polyverse)}
             </div>
             <div class="device-connect ${device.state}" title="${SWITCH_TITLES[device.state]}" onclick="toggleWebSocket(${nindex},${dindex})">
                 <svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -66,6 +67,25 @@ function networkingTemplate(state) {
         </div>
     `;
     
+    // What the device says about polyverse, where its owner claims it, backs its graph
+    // up and sends it new ones. Nothing while it isn't built in or connected.
+    const POLYVERSE_URL = "https://anroleroux.co.za/polyverse/";
+    const polyverseLine = (status) => {
+        const [state, ...rest] = (status || "").split(" ");
+        const text = escapeHtml(rest.join(" "));
+        const link = `<a href="${POLYVERSE_URL}" target="_blank" rel="noopener">polyverse</a>`;
+        const line = {
+            offline: `${link}: join a WiFi network to use it.`,
+            connecting: `${link}: connecting…`,
+            unclaimed: text
+                ? `${link}: claim code <strong class="claim-code">${text}</strong>. Enter it under Add a device.`
+                : `${link}: not claimed yet.`,
+            claimed: `${link}: linked as <strong>${text}</strong>.`,
+            error: `${link}: ${text}`,
+        }[state];
+        return line ? `<p class="device-polyverse">${line}</p>` : "";
+    };
+
     const networkElement = (nindex,network) => `
         <div class="network-box">
             <div class="network-attributes">
@@ -122,7 +142,8 @@ const networks = mount(document.getElementById("network"), [
                 options:0,              // DEV_OPT_ bits
                 ip:location.host,
                 state:"disconnected",   // "connecting", "connected"
-                message:""              // why the last connection failed or ended
+                message:"",             // why the last connection failed or ended
+                polyverse:""            // what it says about polyverse ("polyverse <status>" telemetry)
             }
         ],
         fields:{options:FIELD_NETWORK_OPTIONS, name:FIELD_NETWORK_NAME, ssid:FIELD_NETWORK_SSID, password:FIELD_NETWORK_PASSWORD,
@@ -240,6 +261,7 @@ function toggleWebSocket(n,d) {
                 0xB3, 0, 0, 0, 4, 2, 76, 82, 88,
             ]);
             networks[0].devices[0].did = data.slice(9,17);
+            receiveTelemetry("polyverse unclaimed K7Q-4MX");
             gfig = data.slice(3);
             unmarshalConfigs(gfig);
             // and signals, as telemetry: a chip temperature drifting around 30 °C, a
@@ -465,6 +487,7 @@ function connectWebSocket(device) {
         currentSocket = null;
         device.state = "disconnected";
         device.message = message;
+        device.polyverse = "";
         setLinked(false);       // its graph and controls go with it
     };
 

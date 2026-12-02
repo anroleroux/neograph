@@ -25,7 +25,8 @@
 #define MEM_SIZE                    16384
 #endif
 #define MEMP_NUM_TCP_SEG            48
-#define MEMP_NUM_TCP_PCB            8
+#define MEMP_NUM_TCP_PCB            12
+#define MEMP_NUM_UDP_PCB            8       /* DHCP client and server, DNS, SNTP, mDNS */
 #define MEMP_NUM_TCP_LISTEN_PCB     8
 #define MEMP_NUM_ARP_QUEUE          10
 #define PBUF_POOL_SIZE              48
@@ -33,7 +34,8 @@
 #define LWIP_ETHERNET               1
 #define LWIP_ICMP                   1
 #define LWIP_RAW                    1
-#define TCP_WND                     (8 * TCP_MSS)
+/* At least a TLS record (16 KB), or polyverse's HTTPS answers can stall (altcp_tls). */
+#define TCP_WND                     16384
 #define TCP_MSS                     1460
 #define TCP_SND_BUF                 (12 * TCP_MSS)
 #define TCP_SND_QUEUELEN            ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
@@ -68,7 +70,19 @@
 #define SNTP_STARTUP_DELAY          0
 void timesync_got(unsigned long unix_s);
 #define SNTP_SET_SYSTEM_TIME(sec)   timesync_got(sec)
-#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1)
+
+// polyverse (src/polyverse.c): HTTPS through lwIP's altcp_tls on mbedTLS, and the
+// device on the LAN by name over mDNS (neograph-xxxx.local). mDNS takes three
+// timeouts of its own, SNTP one.
+#define LWIP_ALTCP                  1
+#define LWIP_ALTCP_TLS              1
+#define LWIP_ALTCP_TLS_MBEDTLS      1
+#define LWIP_MDNS_RESPONDER         1
+#define LWIP_IGMP                   1
+#define LWIP_NUM_NETIF_CLIENT_DATA  1
+#define LWIP_NETIF_EXT_STATUS_CALLBACK 1
+#define MDNS_RESP_USENETIF_EXTCALLBACK 1
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 4)
 
 #ifndef NDEBUG
 #define LWIP_DEBUG                  1
