@@ -2728,6 +2728,33 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
         "alert: That file can't be imported: message 1 is not hex bytes.",
         "alert: That file can't be imported: message 1 is not one whole message.",
         "alert: That file can't be imported: it has no nodes."].join('|'), 'bad graph files said ' + JSON.stringify(dialogs));
+    // ── The config's name: saved as the device's B1 field 05 with the networking,
+    // replacing the one before; in an export; and shown from a config the device sends ──
+    const configNamed = await page.evaluate(() => {
+        const devId = networks[0].devices[0].id;
+        const names = (pkt) => configMessages(Uint8Array.from(pkt).slice(PKT_HEADER_LEN))
+            .filter(m => m.type === MSG_DEVICE_FIELD && m.pay[0] === FIELD_DEVICE_CONFIG_NAME)
+            .map(m => m.id + ':' + new TextDecoder().decode(Uint8Array.from(m.pay.slice(1))));
+        document.getElementById('config-name').value = 'Lights A';
+        saveGraph();
+        document.getElementById('config-name').value = '  Café lights ';
+        saveGraph();
+        const saved = Uint8Array.from(window.__sent.slice(-1)[0]);
+        const file = graphFile();
+        deviceConfig(saved.slice(PKT_HEADER_LEN));
+        const shown = document.getElementById('config-name').value;
+        document.getElementById('config-name').value = '';
+        saveGraph();
+        return { devId, first: names(window.__sent.slice(-3)[0]).join(), second: names(saved).join(),
+            cleared: names(window.__sent.slice(-1)[0]).length, file: file.name, shown,
+            graphSame: hexBytes(saved.slice(saved.length - graphBytes().length)) === hexBytes(graphBytes()) };
+    });
+    packets.push(...await sent(page));
+    expect(configNamed.first === configNamed.devId + ':Lights A' && configNamed.second === configNamed.devId + ':Café lights' && configNamed.cleared === 0,
+        'the config name was saved as ' + JSON.stringify(configNamed));
+    expect(configNamed.file === 'Café lights' && configNamed.shown === 'Café lights' && configNamed.graphSame,
+        'the config name in the export or from the device: ' + JSON.stringify(configNamed));
+
     expect(errors.length === 0, 'page errors: ' + errors.join('; '));
 
     await browser.close();

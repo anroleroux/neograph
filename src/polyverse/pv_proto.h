@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "protocol.h"
+
 #define PV_GRAPH_FORMAT     "neograph-graph"
 #define PV_GRAPH_VERSION    1
 
@@ -56,10 +58,11 @@ void pv_request_begin(pv_out *o, const char *action, const pv_identity *id);
 // The UI's name for a node type (graph.js NODE_CLASSES), or NULL if it isn't one.
 const char *pv_node_type(uint8_t type);
 
-// A config's messages (a PKT_CONFIG payload) as a graph file: the graph's messages,
-// each as lower-case hex, and its nodes, as the Graph view's Export writes them. The
-// device's networking (B0-B3) is left out. Returns false if a message is cut short.
-bool pv_graph_json(pv_out *o, const uint8_t *msgs, size_t len);
+// A config's messages (a PKT_CONFIG payload) as a graph file: the config's name (if
+// name is not NULL or ""), the graph's messages, each as lower-case hex, and its
+// nodes, as the Graph view's Export writes them. The device's networking (B0-B3) is
+// left out. Returns false if a message is cut short.
+bool pv_graph_json(pv_out *o, const uint8_t *msgs, size_t len, const char *name);
 
 // A graph file's messages, as bytes, into out: the graph a config from polyverse
 // holds, checked as the Graph view's Import checks a file, its networking dropped.
@@ -67,10 +70,14 @@ bool pv_graph_json(pv_out *o, const uint8_t *msgs, size_t len);
 int pv_graph_messages(const char *file, const char *end, uint8_t *out, size_t size, const char **why);
 
 // A config packet (header included) of the stored config's networking messages
-// (B0-B3) followed by a graph's messages. Returns its length, or 0 if it doesn't
-// fit size.
+// (B0-B3) followed by a graph's messages; graph NULL: the stored config's own. With
+// a name (not NULL), the config's name (FIELD_DEVICE_CONFIG_NAME) becomes it: the
+// stored one is dropped and, unless name is "" or device_id is -1, the device's
+// (element device_id) is set to it. Returns the packet's length, or 0 if it doesn't
+// fit size or the name is longer than CONFIG_NAME_MAX.
 size_t pv_config_with_graph(const uint8_t *stored, size_t stored_len,
                             const uint8_t *graph, size_t graph_len,
+                            const char *name, int device_id,
                             uint8_t *out, size_t size);
 
 /* ── Reading JSON ─────────────────────────────────────────────────────────── */
@@ -106,6 +113,8 @@ typedef struct {
     char claim_code[PV_CODE_MAX];
     int poll_seconds;
     bool backed_up;
+    char config_name[CONFIG_NAME_MAX + 1];  // the name the config it runs has in polyverse
+    bool has_config_name;               // config_name was sent
     long long config_id;                // 0: no config queued
     const char *config;                 // the queued graph file, a JSON object in the body
     const char *config_end;

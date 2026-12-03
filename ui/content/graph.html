@@ -241,6 +241,10 @@
         <button type="button" class="back" title="Back to the graph" onclick="closeBlock()">‹ Graph</button>
         <span class="name"></span>
     </div>
+    <label id="config-bar" title="The config's name. Save keeps it on the device; polyverse files the device's configs, and their versions, under it.">
+        <span>Config</span>
+        <input id="config-name" type="text" maxlength="127" placeholder="Untitled" spellcheck="false" autocomplete="off" aria-label="Config name">
+    </label>
     <div class="buttons">
         <div id="wire" class="connector" onclick="toggleConnectMode(event)">
             <svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">

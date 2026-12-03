@@ -29,7 +29,7 @@ void test_graph_file_from_a_config(void)
     static char buf[1024];
     pv_out o;
     pv_out_init(&o, buf, sizeof buf);
-    TEST_ASSERT_TRUE(pv_graph_json(&o, CONFIG, sizeof CONFIG));
+    TEST_ASSERT_TRUE(pv_graph_json(&o, CONFIG, sizeof CONFIG, NULL));
     TEST_ASSERT_EQUAL_STRING(GRAPH_JSON, buf);
 }
 
@@ -38,13 +38,13 @@ void test_graph_file_overflow_is_reported(void)
     char buf[40];
     pv_out o;
     pv_out_init(&o, buf, sizeof buf);
-    TEST_ASSERT_FALSE(pv_graph_json(&o, CONFIG, sizeof CONFIG));
+    TEST_ASSERT_FALSE(pv_graph_json(&o, CONFIG, sizeof CONFIG, NULL));
     TEST_ASSERT_TRUE(o.overflow);
 
     /* a message cut short */
     char big[1024];
     pv_out_init(&o, big, sizeof big);
-    TEST_ASSERT_FALSE(pv_graph_json(&o, CONFIG, sizeof CONFIG - 1));
+    TEST_ASSERT_FALSE(pv_graph_json(&o, CONFIG, sizeof CONFIG - 1, ""));
 }
 
 void test_graph_file_back_to_a_config(void)
@@ -57,14 +57,56 @@ void test_graph_file_back_to_a_config(void)
 
     /* with the device's own networking, it is the config again */
     uint8_t packet[256];
-    size_t len = pv_config_with_graph(CONFIG, sizeof CONFIG, graph, (size_t)n, packet, sizeof packet);
+    size_t len = pv_config_with_graph(CONFIG, sizeof CONFIG, graph, (size_t)n, NULL, 0, packet, sizeof packet);
     TEST_ASSERT_EQUAL_UINT(PKT_HEADER_LEN + sizeof CONFIG, len);
     TEST_ASSERT_EQUAL_UINT8(PKT_CONFIG, packet[0]);
     TEST_ASSERT_EQUAL_UINT(sizeof CONFIG, packet[1] << 8 | packet[2]);
     TEST_ASSERT_EQUAL_MEMORY(CONFIG, packet + PKT_HEADER_LEN, sizeof CONFIG);
 
     /* too small for it */
-    TEST_ASSERT_EQUAL_UINT(0, pv_config_with_graph(CONFIG, sizeof CONFIG, graph, (size_t)n, packet, sizeof CONFIG));
+    TEST_ASSERT_EQUAL_UINT(0, pv_config_with_graph(CONFIG, sizeof CONFIG, graph, (size_t)n, NULL, 0, packet, sizeof CONFIG));
+}
+
+void test_graph_file_with_a_name(void)
+{
+    static char buf[1024];
+    pv_out o;
+    pv_out_init(&o, buf, sizeof buf);
+    TEST_ASSERT_TRUE(pv_graph_json(&o, CONFIG, sizeof CONFIG, "Lights \"A\""));
+    TEST_ASSERT_EQUAL_STRING_LEN("{\"format\":\"neograph-graph\",\"version\":1,\"name\":\"Lights \\\"A\\\"\",\"nodes\":", buf, 64);
+}
+
+/* A config named, renamed and unnamed: the name is device 0's B1 field 05, after
+   the networking, and the graph stays as it was. */
+void test_config_name(void)
+{
+    uint8_t packet[256], again[256];
+    size_t len = pv_config_with_graph(CONFIG, sizeof CONFIG, NULL, 0, "Go", 0, packet, sizeof packet);
+    static const uint8_t NAME[] = { 0xB1, 0, 0, 0, 3, 0x05, 'G', 'o' };
+    TEST_ASSERT_EQUAL_UINT(PKT_HEADER_LEN + sizeof CONFIG + sizeof NAME, len);
+    TEST_ASSERT_EQUAL_MEMORY(CONFIG, packet + PKT_HEADER_LEN, GRAPH_AT);
+    TEST_ASSERT_EQUAL_MEMORY(NAME, packet + PKT_HEADER_LEN + GRAPH_AT, sizeof NAME);
+    TEST_ASSERT_EQUAL_MEMORY(CONFIG + GRAPH_AT, packet + PKT_HEADER_LEN + GRAPH_AT + sizeof NAME, sizeof CONFIG - GRAPH_AT);
+
+    /* renamed: one name, the new one */
+    size_t len2 = pv_config_with_graph(packet + PKT_HEADER_LEN, len - PKT_HEADER_LEN, NULL, 0, "Stop", 0, again, sizeof again);
+    TEST_ASSERT_EQUAL_UINT(len + 2, len2);
+    TEST_ASSERT_EQUAL_UINT8('S', again[PKT_HEADER_LEN + GRAPH_AT + 6]);
+
+    /* kept (NULL), and dropped ("") */
+    TEST_ASSERT_EQUAL_UINT(len2, pv_config_with_graph(again + PKT_HEADER_LEN, len2 - PKT_HEADER_LEN, NULL, 0, NULL, 0, packet, sizeof packet));
+    TEST_ASSERT_EQUAL_UINT(PKT_HEADER_LEN + sizeof CONFIG,
+        pv_config_with_graph(again + PKT_HEADER_LEN, len2 - PKT_HEADER_LEN, NULL, 0, "", 0, packet, sizeof packet));
+    TEST_ASSERT_EQUAL_MEMORY(CONFIG, packet + PKT_HEADER_LEN, sizeof CONFIG);
+}
+
+void test_reply_config_name(void)
+{
+    const char body[] = "{\"claimed\":true,\"config_name\":\"Caf\\u00e9 \u20ac\"}";
+    pv_reply r;
+    TEST_ASSERT_TRUE(pv_parse_reply(body, strlen(body), &r));
+    TEST_ASSERT_TRUE(r.has_config_name);
+    TEST_ASSERT_EQUAL_STRING("Caf\xc3\xa9 \xe2\x82\xac", r.config_name);
 }
 
 void test_graph_file_networking_is_dropped(void)
@@ -140,7 +182,7 @@ void test_json_strings(void)
     char out[16];
     const char in[] = " \"x\\\"y\\\\z\\u0041\\u00e9\\/\"";
     TEST_ASSERT_TRUE(pv_json_string(in, in + strlen(in), out, sizeof out));
-    TEST_ASSERT_EQUAL_STRING("x\"y\\zA?/", out);
+    TEST_ASSERT_EQUAL_STRING("x\"y\\zA\xc3\xa9/", out);       /* \u00e9 as UTF-8 */
     TEST_ASSERT_FALSE(pv_json_string(in, in + strlen(in), out, 4));       /* doesn't fit */
     TEST_ASSERT_FALSE(pv_json_string("12", "12" + 2, out, sizeof out));
 }
@@ -237,6 +279,9 @@ int main(void)
     RUN_TEST(test_graph_file_overflow_is_reported);
     RUN_TEST(test_graph_file_back_to_a_config);
     RUN_TEST(test_graph_file_networking_is_dropped);
+    RUN_TEST(test_graph_file_with_a_name);
+    RUN_TEST(test_config_name);
+    RUN_TEST(test_reply_config_name);
     RUN_TEST(test_graph_file_refusals);
     RUN_TEST(test_request_body);
     RUN_TEST(test_json_strings);

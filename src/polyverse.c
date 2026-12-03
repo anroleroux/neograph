@@ -260,7 +260,9 @@ static void build_body(pv_action action) {
             if (len && h != backed_up_hash) {
                 size_t mark = o.len;
                 pv_puts(&o, ",\"backup\":");
-                if (pv_graph_json(&o, config + PKT_HEADER_LEN, len) && !o.overflow) {
+                static char name[CONFIG_NAME_MAX + 1];
+                stored_config_name(name);
+                if (pv_graph_json(&o, config + PKT_HEADER_LEN, len, name) && !o.overflow) {
                     sending_hash = h;
                 } else {
                     printf("polyverse: the graph doesn't fit a request; not backed up\n");
@@ -359,8 +361,13 @@ static bool apply(const pv_reply *r, const char **why) {
     static uint8_t packet[PKT_CONFIG_MAX];
     int n = pv_graph_messages(r->config, r->config_end, graph, sizeof graph, why);
     if (n < 0) return false;
+    // Its name in polyverse becomes the config's; a graph file without one keeps the
+    // device's.
+    static char name[CONFIG_NAME_MAX + 1];
+    bool named = pv_json_string(pv_json_get(r->config, r->config_end, "name"), r->config_end, name, sizeof name);
     uint16_t stored_len = retrieve_store(stored);
-    size_t len = pv_config_with_graph(stored + PKT_HEADER_LEN, stored_len, graph, (size_t)n, packet, sizeof packet);
+    size_t len = pv_config_with_graph(stored + PKT_HEADER_LEN, stored_len, graph, (size_t)n,
+                                      named ? name : NULL, stored_device_id(), packet, sizeof packet);
     if (!len) {
         *why = "it is more than the device holds";
         return false;
@@ -368,6 +375,28 @@ static bool apply(const pv_reply *r, const char **why) {
     apply_config(packet, len);
     if (polyverse_on_config) polyverse_on_config(packet, len);
     return true;
+}
+
+// The config was renamed in polyverse: the device's takes the name, its graph as it
+// is. Saved and sent to the browsers like any config, so the next sync backs it up
+// under the new name (and polyverse finds it there, unchanged).
+static void rename_config(const char *name) {
+    static char now[CONFIG_NAME_MAX + 1];
+    stored_config_name(now);
+    if (strcmp(now, name) == 0 || stored_device_id() < 0) return;
+    static uint8_t stored[FLASH_SIZE];
+    static uint8_t packet[PKT_CONFIG_MAX];
+    uint16_t stored_len = retrieve_store(stored);
+    if (!stored_len) return;
+    size_t len = pv_config_with_graph(stored + PKT_HEADER_LEN, stored_len, NULL, 0,
+                                      name, stored_device_id(), packet, sizeof packet);
+    if (!len) {
+        printf("polyverse: config name \"%s\" doesn't fit; kept \"%s\"\n", name, now);
+        return;
+    }
+    printf("polyverse: config renamed \"%s\"\n", name);
+    apply_config(packet, len);
+    if (polyverse_on_config) polyverse_on_config(packet, len);
 }
 
 static void handle_answer(void) {
@@ -445,6 +474,7 @@ static void handle_answer(void) {
             refused_id = r.config_id;
         }
     }
+    else if (claimed && r.has_config_name && in_flight == SYNC) rename_config(r.config_name);
     if (claimed && !was_claimed) poll = 1;      // back its graph up at once
     schedule(SYNC, poll);
 }

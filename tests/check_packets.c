@@ -436,6 +436,9 @@ static void check_update(const uint8_t *p, size_t len, bool secret) {
             if (it.len != 3) fail("the sync period is not 2 bytes; the device would ignore it");
             else if (s != 0 && s < DEV_SYNC_MIN_S) fail("the sync period is under DEV_SYNC_MIN_S");
         }
+        if (it.type == MSG_DEVICE_FIELD && it.len > 0 && it.pay[0] == FIELD_DEVICE_CONFIG_NAME) {
+            if (it.len - 1 > CONFIG_NAME_MAX) fail("the config name is longer than CONFIG_NAME_MAX; the device would ignore it");
+        }
         if (it.type != MSG_NETWORK_FIELD || it.len == 0) continue;
         uint8_t field = it.pay[0];
         if (field == FIELD_NETWORK_PASSWORD && !secret) fail("a password sent to the config store, which the UI reads back");

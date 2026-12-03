@@ -22,6 +22,7 @@ typedef struct {
     uint16_t network;
     uint8_t opts;               // DEV_OPT_ bits (FIELD_DEVICE_OPTIONS); 0 without the field
     uint16_t sync_period;       // seconds between polyverse syncs (FIELD_DEVICE_SYNC_PERIOD); 0: polyverse's
+    char config_name[CONFIG_NAME_MAX + 1];  // the config's name (FIELD_DEVICE_CONFIG_NAME); "" without it
 } device_config;
 
 typedef struct {
@@ -50,6 +51,10 @@ uint8_t stored_device_options(void);
 void stored_device_name(char out[32]);
 // The stored config's polyverse sync period for this device, in seconds; 0 if it has none.
 uint16_t stored_sync_period(void);
+// The stored config's name (FIELD_DEVICE_CONFIG_NAME), NUL-terminated; "" if none.
+void stored_config_name(char out[CONFIG_NAME_MAX + 1]);
+// This device's element ID in the stored config (its B0); -1 if none is stored.
+int stored_device_id(void);
 // Read the stored config packet into data_buffer (FLASH_SIZE bytes) and return
 // its payload length, 0 if none is stored. It is not applied.
 uint16_t retrieve_store(uint8_t* data_buffer);

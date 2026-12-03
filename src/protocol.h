@@ -130,6 +130,7 @@
 #define FIELD_DEVICE_NETWORK    0x02
 #define FIELD_DEVICE_OPTIONS    0x03    /* 1 byte, DEV_OPT_ bits; without it, 0 */
 #define FIELD_DEVICE_SYNC_PERIOD 0x04   /* 2 bytes: seconds between polyverse syncs; 0 or without it, polyverse's */
+#define FIELD_DEVICE_CONFIG_NAME 0x05   /* UTF-8, up to CONFIG_NAME_MAX bytes: the name of the config it runs */
 #define FIELD_NETWORK_OPTIONS   0x00
 #define FIELD_NETWORK_NAME      0x01
 #define FIELD_NETWORK_SSID      0x02
@@ -147,6 +148,9 @@
 /* The polyverse sync period a device takes (FIELD_DEVICE_SYNC_PERIOD), in seconds. */
 #define DEV_SYNC_MIN_S          10
 #define DEV_SYNC_MAX_S          65535
+
+/* The longest config name (FIELD_DEVICE_CONFIG_NAME), in bytes. */
+#define CONFIG_NAME_MAX         127
 
 /* Network options (FIELD_NETWORK_OPTIONS) bit 0: 0 = start an access point, 1 = join a network. */
 #define NET_OPT_JOIN            0x01

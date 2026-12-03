@@ -735,6 +735,7 @@ shapes, and each block copy's parts. It doesn't hold the device's name or networ
 {
   "format": "neograph-graph",
   "version": 1,
+  "name": "Window lights",
   "saved": "2026-11-24T09:30:00.000Z",
   "nodes": [
     { "id": 1, "type": "lightsensor", "label": "Window" }
@@ -751,6 +752,7 @@ shapes, and each block copy's parts. It doesn't hold the device's name or networ
 |---|---|
 | `format` | `neograph-graph` |
 | `version` | `1`. A page reads files up to its own version, and refuses newer ones. |
+| `name` | The config's name (`FIELD_DEVICE_CONFIG_NAME`), if it has one. Import takes it; a file without one keeps the config's. Not part of the graph's messages. |
 | `saved` | When it was exported, ISO 8601 UTC. |
 | `nodes` | Each node of the main graph, its ID, type and label: for people reading the file. Import ignores it. |
 | `messages` | The graph's messages, one per string: the whole message, header included, as hex bytes, two digits each, separated by single spaces. |
@@ -2050,6 +2052,7 @@ Four element types describe devices and networks. The payload of each starts wit
 | | `02` network | `FIELD_DEVICE_NETWORK` | 2-byte network ID | config |
 | | `03` options | `FIELD_DEVICE_OPTIONS` | 1 byte, see below | config |
 | | `04` polyverse sync period | `FIELD_DEVICE_SYNC_PERIOD` | 2 bytes, seconds, most significant first; `0` = polyverse's (30 s) | config |
+| | `05` config name | `FIELD_DEVICE_CONFIG_NAME` | UTF-8, up to `CONFIG_NAME_MAX` (127) bytes | config |
 | `B2`/`B3` network | `00` options | `FIELD_NETWORK_OPTIONS` | 1 byte, see below | config |
 | | `01` name | `FIELD_NETWORK_NAME` | ASCII, up to 31 bytes | config |
 | | `02` SSID | `FIELD_NETWORK_SSID` | ASCII, up to 31 bytes | config |
@@ -2080,6 +2083,13 @@ once (`polyverse_settings`), at boot and when a config is saved. Other bits are 
 0B 00 08                                        # Update config field, 8 bytes
 B1 00 00 00 03  04 00 3C                        # device 0: sync with polyverse every 60 s
 ```
+
+The **config name** (`05`) is what the config the device runs is called. The Graph
+view shows it in a box at the bottom ("Config"), and Save writes it with the
+networking, replacing the one before (an empty box drops it). It travels with the graph
+in a [graph file](#graph-files)'s `name`, and polyverse files the device's configs, and
+their versions, under it (see [polyverse](#polyverse)). The device doesn't use it
+otherwise.
 
 Network options, bit 0 (`NET_OPT_JOIN`): `0` = start an access point (with a DHCP
 server) using the SSID and password; `1` = join an existing network. Other bits are
@@ -2854,8 +2864,8 @@ sequenceDiagram
     P-->>D: {device_token?, claimed, claim_code?, poll_seconds}
     Note over D: keeps a new token in flash,<br/>shows the claim code
     loop every poll_seconds (30)
-        D->>P: sync {…, sync_seconds, backup?, applied_config_id?}
-        P-->>D: {claimed, name, claim_code?, config?: {id, data}, backed_up}
+        D->>P: sync {…, sync_seconds, backup? {name?, …}, applied_config_id?}
+        P-->>D: {claimed, name, claim_code?, config?: {id, data}, config_name?, backed_up}
     end
 ```
 
@@ -2869,19 +2879,28 @@ sequenceDiagram
    shows that.
 3. **Backup.** While the device is claimed, a sync carries its graph, `backup`, as a
    [graph file](#graph-files) built from the stored config (its networking left out),
-   whenever it differs from the last one it sent since startup: the first sync after
-   it is claimed or started, and the first after a save. polyverse keeps a backup only
-   when the graph changed.
+   with the config's name (`name`), whenever the stored config differs from the last
+   one it sent since startup: the first sync after it is claimed or started, and the
+   first after a save. polyverse files it under its name among the device's configs:
+   a name it has gets a new **version** when the graph changed (and nothing when it
+   didn't), a new name a new config, and no name "Untitled". So saving on the device
+   versions the config it runs, and naming it anew in the Graph view starts another.
 4. **A config from polyverse.** A sync's `config` is a graph file the owner sent. The
    device checks it as the Graph view's Import checks one (format, version, each
    message whole hex, at least one node, `B0`–`B3` dropped), puts its messages after
-   its own networking messages, and if that fits `PKT_CONFIG_MAX`, stores and runs it as
+   its own networking messages, with the file's `name` as the config's name (none:
+   the device keeps its own), and if that fits `PKT_CONFIG_MAX`, stores and runs it as
    if a browser had saved it (`apply_config`), and sends the new `0A` to every
    connected browser, whose graph becomes it. The next sync, a second later, carries
    `applied_config_id` to confirm it, and backs the new graph up. A config it can't
    apply is logged and not tried again until restart; polyverse keeps showing it as
    not yet on the device.
-5. **Errors.** A sync answered 401 (the token isn't this device's) registers again. A
+5. **A rename in polyverse.** A sync's answer without a `config` carries
+   `config_name`, the name polyverse has for the config the device runs. If it isn't
+   the device's, the device takes it: it stores the config again with that name and
+   sends the `0A` to its browsers. Its next sync backs it up under the new name, where
+   polyverse finds it unchanged. A name longer than `CONFIG_NAME_MAX` is not taken.
+6. **Errors.** A sync answered 401 (the token isn't this device's) registers again. A
    register answered 409 means the device is claimed with another token (one
    pv-device issued before it took devices' own, or a different salt): its owner
    removes it in polyverse, and the device tries again every 5 minutes. 429 waits a minute. Anything else, or no answer in 30 s, is retried after

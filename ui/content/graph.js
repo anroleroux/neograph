@@ -251,18 +251,50 @@ function graphBytes() {
     return output;
 }
 
+// ── The config's name ──
+// What the config is called: the device's FIELD_DEVICE_CONFIG_NAME, kept with its
+// networking, so a graph file (and polyverse) carries it but importing one doesn't
+// change the graph's messages. Save keeps it; polyverse files the device's configs,
+// and their versions, under it.
+function configName() {
+    return document.getElementById('config-name')?.value.trim() ?? '';
+}
+
+function setConfigName(name) {
+    const input = document.getElementById('config-name');
+    if (input) input.value = typeof name === 'string' ? name : '';
+}
+
+// The config name in a config's messages: the device's (element devId) field.
+function configNameIn(payload, devId) {
+    const m = configMessages(payload ?? new Uint8Array()).find(m =>
+        m.type === MSG_DEVICE_FIELD && m.id === devId && m.len > 0 && m.pay[0] === FIELD_DEVICE_CONFIG_NAME);
+    return m ? new TextDecoder().decode(Uint8Array.from(m.pay.slice(1))) : '';
+}
+
+const isConfigName = (m) => m.type === MSG_DEVICE_FIELD && m.len > 0 && m.pay[0] === FIELD_DEVICE_CONFIG_NAME;
+
 function saveGraph() {
     if (EMBED) { embedSave(); return; } //offline
     if (!linked) return;
+    const name = new TextEncoder().encode(configName());
+    if (name.length > CONFIG_NAME_MAX) {
+        alert(`The config's name is too long: ${name.length} bytes, and at most ${CONFIG_NAME_MAX}.`);
+        return;
+    }
     const graph = graphBytes();
     buildCommandInterface();
 
-    // Keep the device's networking messages. Graph messages saved before are
-    // dropped: the current graph replaces them.
+    // Keep the device's networking messages, with the config's name as it is now.
+    // Graph messages saved before are dropped: the current graph replaces them.
     const output = [];
-    configMessages(gfig ?? new Uint8Array())
-        .filter(m => NETWORK_TYPES.includes(m.type))
+    const msgs = configMessages(gfig ?? new Uint8Array());
+    msgs.filter(m => NETWORK_TYPES.includes(m.type) && !isConfigName(m))
         .forEach(m => output.push(...m.bytes));
+    const devId = networks[0].devices[0].id;
+    if (name.length && msgs.some(m => m.type === MSG_DEVICE && m.id === devId))
+        output.push(MSG_DEVICE_FIELD, 0, (devId >> 8) & 0xFF, devId & 0xFF, 1 + name.length,
+            FIELD_DEVICE_CONFIG_NAME, ...name);
     output.push(...graph);
 
     const binary = Uint8Array.from(output);
@@ -280,6 +312,7 @@ function saveGraph() {
     console.log(wsConfigMsg) //debug
     socket.send(wsConfigMsg); //online
     offlineConfig = wsConfigMsg; //offline
+    gfig = binary;
 }
 
 // ── Export and import ──
@@ -298,6 +331,7 @@ function graphFile() {
     return {
         format: GRAPH_FILE_FORMAT,
         version: GRAPH_FILE_VERSION,
+        ...(configName() ? { name: configName() } : {}),
         saved: new Date().toISOString(),
         nodes: Object.values(mainElements()).map(e => ({ id: e.id, type: e.type, label: e.label })),
         messages: msgs.map(m => hexBytes(m.bytes)),
@@ -361,6 +395,8 @@ function importGraphText(text) {
         return false;
     clearSelection();
     restoreGraph(msgs);
+    const name = JSON.parse(text).name;    // a file without one keeps the config's
+    if (typeof name === 'string') setConfigName(name);
     return true;
 }
 
@@ -999,6 +1035,7 @@ function embedLoad(file) {
     clearSelection();
     if (!file) clearGraph();
     else restoreGraph(parseGraphFile(JSON.stringify(file)));
+    setConfigName(file?.name);
     buildCommandInterface();
     toGraph();
 }
@@ -1038,4 +1075,5 @@ function deviceConfig(payload) {
     gfig = payload;
     setLinked(true);
     unmarshalConfigs(gfig);
+    setConfigName(configNameIn(gfig, networks[0].devices[0].id));
 }

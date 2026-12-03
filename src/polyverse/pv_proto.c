@@ -147,10 +147,16 @@ static bool messages_whole(const uint8_t *msgs, size_t len) {
     return true;
 }
 
-bool pv_graph_json(pv_out *o, const uint8_t *msgs, size_t len) {
+bool pv_graph_json(pv_out *o, const uint8_t *msgs, size_t len, const char *name) {
     if (!messages_whole(msgs, len)) return false;
 
-    pv_printf(o, "{\"format\":\"%s\",\"version\":%d,\"nodes\":[", PV_GRAPH_FORMAT, PV_GRAPH_VERSION);
+    pv_printf(o, "{\"format\":\"%s\",\"version\":%d,", PV_GRAPH_FORMAT, PV_GRAPH_VERSION);
+    if (name && name[0]) {
+        pv_puts(o, "\"name\":");
+        pv_put_json_string(o, name, strlen(name));
+        pv_puts(o, ",");
+    }
+    pv_puts(o, "\"nodes\":[");
     bool first = true;
     config_element_iterator itr;
     config_element_iterator_init(&itr, msgs, len);
@@ -293,23 +299,54 @@ int pv_graph_messages(const char *file, const char *end, uint8_t *out, size_t si
     return (int)used;
 }
 
+static bool is_config_name(const config_element_iterator *itr) {
+    return itr->type == MSG_DEVICE_FIELD && itr->len > 0 && itr->pay[0] == FIELD_DEVICE_CONFIG_NAME;
+}
+
 size_t pv_config_with_graph(const uint8_t *stored, size_t stored_len,
                             const uint8_t *graph, size_t graph_len,
+                            const char *name, int device_id,
                             uint8_t *out, size_t size) {
     if (size < PKT_HEADER_LEN) return 0;
     size_t len = PKT_HEADER_LEN;
     config_element_iterator itr;
     config_element_iterator_init(&itr, stored, stored_len);
     while (itr.next(&itr)) {
-        if (!is_networking(itr.type)) continue;
+        if (!is_networking(itr.type) || (name && is_config_name(&itr))) continue;
         size_t n = MSG_HEADER_LEN + itr.len;
         if (len + n > size) return 0;
         memcpy(out + len, itr.pay - MSG_HEADER_LEN, n);
         len += n;
     }
-    if (len + graph_len > size) return 0;
-    memcpy(out + len, graph, graph_len);
-    len += graph_len;
+    size_t name_len = name ? strlen(name) : 0;
+    if (name_len > CONFIG_NAME_MAX) return 0;
+    if (name_len && device_id >= 0) {
+        size_t n = MSG_HEADER_LEN + 1 + name_len;
+        if (len + n > size) return 0;
+        uint8_t *m = out + len;
+        m[0] = MSG_DEVICE_FIELD;
+        m[1] = 0;
+        m[2] = (uint8_t)(device_id >> 8);
+        m[3] = (uint8_t)device_id;
+        m[4] = (uint8_t)(1 + name_len);
+        m[5] = FIELD_DEVICE_CONFIG_NAME;
+        memcpy(m + 6, name, name_len);
+        len += n;
+    }
+    if (graph) {
+        if (len + graph_len > size) return 0;
+        memcpy(out + len, graph, graph_len);
+        len += graph_len;
+    } else {
+        config_element_iterator_init(&itr, stored, stored_len);
+        while (itr.next(&itr)) {
+            if (is_networking(itr.type)) continue;
+            size_t n = MSG_HEADER_LEN + itr.len;
+            if (len + n > size) return 0;
+            memcpy(out + len, itr.pay - MSG_HEADER_LEN, n);
+            len += n;
+        }
+    }
     size_t payload = len - PKT_HEADER_LEN;
     out[0] = PKT_CONFIG;
     out[1] = (uint8_t)(payload >> 8);
@@ -424,7 +461,24 @@ bool pv_json_string(const char *v, const char *end, char *out, size_t size) {
                     code = code << 4 | d;
                 }
                 p += 4;
-                c = code < 0x80 ? (char)code : '?';
+                if (code >= 0x80) {
+                    // As UTF-8: 2 bytes below U+0800, else 3 (a surrogate pair's halves
+                    // each become 3 bytes, as CESU-8 would have them).
+                    char u[3];
+                    size_t k = 0;
+                    if (code < 0x800) {
+                        u[k++] = (char)(0xC0 | code >> 6);
+                    } else {
+                        u[k++] = (char)(0xE0 | code >> 12);
+                        u[k++] = (char)(0x80 | (code >> 6 & 0x3F));
+                    }
+                    u[k++] = (char)(0x80 | (code & 0x3F));
+                    if (n + k >= size) return false;
+                    memcpy(out + n, u, k);
+                    n += k;
+                    continue;
+                }
+                c = (char)code;
                 break;
             }
             default: c = *p; break;         // \" \\ \/
@@ -558,6 +612,8 @@ bool pv_parse_reply(const char *body, size_t len, pv_reply *r) {
     pv_json_bool(pv_json_get(p, end, "backed_up"), end, &r->backed_up);
     long long n;
     if (pv_json_int(pv_json_get(p, end, "poll_seconds"), end, &n) && n > 0 && n < 86400) r->poll_seconds = (int)n;
+
+    r->has_config_name = pv_json_string(pv_json_get(p, end, "config_name"), end, r->config_name, sizeof r->config_name);
 
     const char *config = pv_json_get(p, end, "config");
     if (config && *config == '{' && pv_json_int(pv_json_get(config, end, "id"), end, &n) && n > 0) {

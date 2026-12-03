@@ -428,6 +428,12 @@ int unmarshal_network_config(
                 out->device.sync_period = itr.pay[1] << 8 | itr.pay[2];
                 continue;
             }
+
+            if (field_number == FIELD_DEVICE_CONFIG_NAME && itr.len - 1 <= CONFIG_NAME_MAX) {
+                memcpy(out->device.config_name, itr.pay + 1, itr.len - 1);
+                out->device.config_name[itr.len - 1] = '\0';
+                continue;
+            }
         }
     }
 
@@ -592,6 +598,18 @@ void stored_device_name(char out[32]) {
 
 uint16_t stored_sync_period(void) {
     return stored_device().sync_period;
+}
+
+void stored_config_name(char out[CONFIG_NAME_MAX + 1]) {
+    device_config d = stored_device();
+    memcpy(out, d.config_name, CONFIG_NAME_MAX + 1);
+    out[CONFIG_NAME_MAX] = '\0';
+}
+
+int stored_device_id(void) {
+    device_config d = stored_device();
+    static const uint8_t none[PICO_UNIQUE_BOARD_ID_SIZE_BYTES];
+    return memcmp(d.did, none, sizeof none) ? d.id : -1;
 }
 
 uint16_t retrieve_store(uint8_t* data_buffer) {
