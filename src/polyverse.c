@@ -65,6 +65,7 @@ static char token[PV_TOKEN_MAX];
 static char device_name[32];                // its settings' name (FIELD_DEVICE_NAME), sent with each request
 static bool enabled = true;                 // not DEV_OPT_NO_POLYVERSE
 static uint16_t period;                     // seconds between syncs (FIELD_DEVICE_SYNC_PERIOD); 0: polyverse's
+static uint16_t server_poll;                // pv-device's poll_seconds, from its last reply; 0: none yet
 
 static bool claimed;
 static char code[PV_CODE_MAX];              // the claim code, while unclaimed
@@ -236,6 +237,11 @@ static uint32_t fnv1a(const uint8_t *data, size_t len) {
     return h ? h : 1;
 }
 
+// Seconds between syncs: the device's own period, else polyverse's, else ours.
+static uint16_t sync_interval(void) {
+    return period ? period : server_poll ? server_poll : PV_POLL_S;
+}
+
 // The request's body: who the device is and, for a sync, its graph if it changed
 // since its last backup, and the config it last applied.
 static void build_body(pv_action action) {
@@ -268,6 +274,9 @@ static void build_body(pv_action action) {
             pv_printf(&o, ",\"applied_config_id\":%lld", applied_id);
             applied_sent = true;
         }
+        // How long until the next sync, as things stand: polyverse shows it as a
+        // countdown under the device's Online pill.
+        pv_printf(&o, ",\"sync_seconds\":%u", (unsigned)sync_interval());
     }
     pv_puts(&o, "}");
     body_len = o.len;
@@ -423,7 +432,8 @@ static void handle_answer(void) {
         set_status("unclaimed", code);
     }
 
-    int poll = period ? period : r.poll_seconds ? r.poll_seconds : PV_POLL_S;
+    if (r.poll_seconds > 0 && r.poll_seconds <= 65535) server_poll = (uint16_t)r.poll_seconds;
+    int poll = sync_interval();
     if (r.config_id && r.config_id != refused_id) {
         const char *why = NULL;
         if (apply(&r, &why)) {
@@ -541,7 +551,7 @@ void polyverse_settings(void) {
         if (state == DISABLED) state = IDLE;
         schedule(next_action, 0);
     } else if (new_period && state == IDLE && next_action == SYNC) {
-        schedule(SYNC, period ? period : PV_POLL_S);
+        schedule(SYNC, sync_interval());
     }
     if (period) printf("polyverse: syncing every %u s\n", period);
 }

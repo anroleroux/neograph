@@ -2854,7 +2854,7 @@ sequenceDiagram
     P-->>D: {device_token?, claimed, claim_code?, poll_seconds}
     Note over D: keeps a new token in flash,<br/>shows the claim code
     loop every poll_seconds (30)
-        D->>P: sync {…, backup?, applied_config_id?}
+        D->>P: sync {…, sync_seconds, backup?, applied_config_id?}
         P-->>D: {claimed, name, claim_code?, config?: {id, data}, backed_up}
     end
 ```
@@ -2863,8 +2863,9 @@ sequenceDiagram
    unclaimed it gets a claim code, good for an hour; it is printed on the serial
    console and shown in the Network view (below). A claimed device just carries on.
 2. **Sync** every sync period: the device's own if it has one, otherwise
-   `poll_seconds` (30). It says the device is still there, and its
-   address. When pv-device issues a new claim code (the last one lapsed), the device
+   `poll_seconds` (30). It says the device is still there, its
+   address, and `sync_seconds`: that interval, so polyverse can show when to expect
+   the next sync. When pv-device issues a new claim code (the last one lapsed), the device
    shows that.
 3. **Backup.** While the device is claimed, a sync carries its graph, `backup`, as a
    [graph file](#graph-files) built from the stored config (its networking left out),
