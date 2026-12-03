@@ -23,6 +23,7 @@ It allows you to interact with the controller through a browser — defining con
   It is also a USB mouse: a mouse node is a touch pad in the browser, with buttons, scroll strips and multi-finger gestures you can set up for programs like Blender (Shift+middle-drag to pan).  
 - **polyverse:**  
   On a WiFi network, the controller registers with [polyverse](https://anroleroux.co.za/polyverse/) and shows a claim code. Claim it there to back its graph up and send it new ones from anywhere. Its identity comes from the chip, so a claimed controller rejoins by itself after any reflash. Syncing can be turned off, or its period set, in the Network view. It is also on the network by name, `http://neograph-xxxx.local`.  
+  polyverse edits configs with this same UI: the browser-only build, opened framed as `index.html?embed`, edits a graph polyverse hands it and hands it back on Save (`ui/content/graph.js`, "Embedded").  
 - **Built-in WiFi Access Point:**  
   Connect directly to the controller’s WiFi network — no external router required.
 
@@ -77,6 +78,7 @@ make flash
 | `make uihw` | The page the release firmware serves, in `ui/dist/index.html`, without building the firmware. |
 | `make test` | Runs the C unit tests (polyverse's JSON, HTTP and graph files among them) and checks `PROTOCOL.md`'s examples and the C/JS protocol constants. |
 | `make ca-bundle` | Refreshes the root certificates the firmware trusts for polyverse (`src/polyverse/pv_ca.h`) from this computer's store. |
+| `make embed-test` | Frames the `uidev` page as polyverse does (`?embed`), hands it a graph and checks it comes back the same, from Save and when asked. Needs Node and Playwright. |
 | `make ui-test` | Drives the `uihw` page in a headless browser against a fake device and checks every packet it sends with the firmware's own parsing code. Needs Node and Playwright. |
 
 The UI source is shared; the targets differ only in which marked code they strip from the JS:

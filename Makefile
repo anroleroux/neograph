@@ -41,7 +41,7 @@ define firmware
 	mkdir -p build && cd build && cmake -DPICO_BOARD=pico2_w -DPOLYVERSE_URL="$(POLYVERSE_URL)" -DPOLYVERSE_ENV=$(POLYVERSE_ENV) .. && $(MAKE)
 endef
 
-.PHONY: test ui-test protocol-check uidev uihw hwdev build flash clean ca-bundle
+.PHONY: test ui-test embed-test protocol-check uidev uihw hwdev build flash clean ca-bundle
 
 # Unit tests, plus the checks that keep PROTOCOL.md and the C/JS constants honest.
 test: protocol-check test_runner test_protocol test_ws_frame test_pv_proto
@@ -83,6 +83,10 @@ build: uihw
 ui-test: uihw check_packets
 	node tests/ui_packets.cjs ui/dist/index.html ui/dist/packets.txt
 	./check_packets ui/dist/packets.txt
+
+# The browser-only UI embedded as polyverse's editor: hand it a graph, get it back.
+embed-test: uidev
+	node tests/ui_embed.cjs ui/dist/index.html
 
 TEST_CFLAGS = -std=c11 -Wall -Wextra -Werror -DUNIT_TEST -Isrc -Itests
 

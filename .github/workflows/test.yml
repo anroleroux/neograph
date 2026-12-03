@@ -40,3 +40,8 @@ jobs:
       # sends with the firmware's own parsing code.
       - name: make ui-test
         run: make ui-test
+
+      # The browser-only UI embedded as polyverse's editor: a graph handed to it
+      # comes back the same.
+      - name: make embed-test
+        run: make embed-test

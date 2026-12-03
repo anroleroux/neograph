@@ -154,3 +154,13 @@
     opacity: 0.6;
     cursor: default;
 }
+
+/* Embedded as polyverse's editor (graph.js, "Embedded"): no device here. */
+.embed-note { display: none; }
+.embedded #network { display: none; }
+.embedded .embed-note {
+    display: block;
+    max-width: 32em;
+    margin-top: var(--step-1);
+    color: var(--clr-face);
+}

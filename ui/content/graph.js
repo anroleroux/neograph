@@ -252,6 +252,7 @@ function graphBytes() {
 }
 
 function saveGraph() {
+    if (EMBED) { embedSave(); return; } //offline
     if (!linked) return;
     const graph = graphBytes();
     buildCommandInterface();
@@ -958,12 +959,78 @@ function demoGraph() {
     new uiNeoPixel(100, 420);                   // n11: a 4 × 4 array on GPIO 16, a bar along its top row
     createEdge('n10', 'n11');                   // slider → NeoPixels
 }
-// The browser-only build starts on the demo graph, to try things on with no device.
+//offline-start
+// ── Embedded ──
+// The browser-only build, opened as …?embed in a frame, is polyverse's editor
+// (anroleroux/polyverse, "Editing a config"): it edits a graph file the page around
+// it hands over, and hands it back on Save. It talks only to that page, with
+// postMessage, and only on the same origin:
+//   in:  { type: 'neograph:load', file }   show file's graph (null: an empty one)
+//        { type: 'neograph:get' }          answer with neograph:save
+//   out: { type: 'neograph:ready' }        once, when it listens
+//        { type: 'neograph:save', file }   Save pressed, or the graph was asked for
+//        { type: 'neograph:error', message }  a file it can't show, or a graph too large
+// The Network view is the device's own and isn't in a graph file, so it only says so.
+const EMBED = new URLSearchParams(location.search).has('embed') && window.parent !== window;
+
+// A page opened from a file has no origin to check (only in tests and local builds).
+const EMBED_ORIGIN = location.protocol === 'file:' ? '*' : location.origin;
+
+function toParent(msg) {
+    parent.postMessage(msg, EMBED_ORIGIN);
+}
+
+// Hand the graph back, as a graph file, if a device can hold it.
+function embedSave() {
+    const size = PKT_HEADER_LEN + graphBytes().length;
+    if (size > PKT_CONFIG_MAX) {
+        const message = `The graph is too large to save: ${size} bytes, and a device holds at most `
+            + `${PKT_CONFIG_MAX}. Remove some nodes or shorten labels.`;
+        alert(message);
+        toParent({ type: 'neograph:error', message });
+        return;
+    }
+    buildCommandInterface();
+    toParent({ type: 'neograph:save', file: graphFile() });
+}
+
+// Show a graph file's graph; null shows an empty graph.
+function embedLoad(file) {
+    clearSelection();
+    if (!file) clearGraph();
+    else restoreGraph(parseGraphFile(JSON.stringify(file)));
+    buildCommandInterface();
+    toGraph();
+}
+
+if (EMBED) {
+    document.body.classList.add('embedded');
+    document.querySelector('#graph .write')?.setAttribute('title', 'Save the graph to polyverse');
+    window.addEventListener('message', (e) => {
+        if (e.source !== parent || (EMBED_ORIGIN !== '*' && e.origin !== location.origin)) return;
+        const msg = e.data || {};
+        if (msg.type === 'neograph:load') {
+            try {
+                embedLoad(msg.file);
+            } catch (err) {
+                embedLoad(null);
+                toParent({ type: 'neograph:error', message: `That config can't be shown: ${err.message}.` });
+            }
+        } else if (msg.type === 'neograph:get') {
+            embedSave();
+        }
+    });
+}
+//offline-end
+
+// The browser-only build starts on the demo graph, to try things on with no device
+// (embedded, on the graph it is handed).
 // A device's page starts on the Network view, with nothing to show until it is
 // connected: a device that has no graph saved then shows an empty one (see deviceConfig).
-demoGraph(); //offline
+if (!EMBED) demoGraph(); //offline
 toGraph(); //offline
 setLinked(linked);
+if (EMBED) toParent({ type: 'neograph:ready' }); //offline
 
 // A device's config has arrived: show its graph. A device with none saved (one just
 // flashed) shows an empty graph.
