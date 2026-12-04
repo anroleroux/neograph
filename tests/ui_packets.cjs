@@ -21,10 +21,10 @@ const DEVICE_ID = [0x0D, 0x00, 0x08, ...DID];
 const FIRST_BOOT_CONFIG = [
     0x0A, 0x00, 0x3A,
     0xB0, 0x00, 0x00, 0x00, 0x09, 0x00, ...DID,
-    0xB1, 0x00, 0x00, 0x00, 0x05, 0x01, 0x4C, 0x38, 0x53, 0x47,
+    0xB1, 0x00, 0x00, 0x00, 0x05, 0x01, 0x37, 0x39, 0x34, 0x44,
     0xB1, 0x00, 0x00, 0x00, 0x03, 0x02, 0x00, 0x00,
     0xB2, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01,
-    0xB3, 0x00, 0x00, 0x00, 0x05, 0x01, 0x4C, 0x38, 0x53, 0x47,
+    0xB3, 0x00, 0x00, 0x00, 0x05, 0x01, 0x37, 0x39, 0x34, 0x44,
     0xB3, 0x00, 0x00, 0x00, 0x04, 0x02, 0x4C, 0x52, 0x58,
 ];
 
@@ -878,10 +878,23 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
     const plotStates = await page.$$eval('#command .control-plot .state', ss => ss.map(s => s.textContent).join('|'));
     expect(plotStates.endsWith('|31.27 °C|1.65 V|0.749'), 'the plots show ' + plotStates);
 
-    // ── Network fields: both options, then name, SSID and password ──
-    for (const nth of [0, 1]) {
-        await page.locator('.netconn-buttons > div').nth(nth).dispatchEvent('click');
-    }
+    // ── Network fields: both options, then name, SSID and password. Providing WiFi
+    // after joining a network starts with the device's name as its SSID and
+    // neoGraph<name> as its password. ──
+    const deviceName = await page.evaluate(() => networks[0].devices[0].name);
+    await page.locator('.netconn-buttons > div').nth(0).dispatchEvent('click');
+    const provide = await sent(page);
+    const utf8hex = (s) => Array.from(new TextEncoder().encode(s)).map(b => b.toString(16).padStart(2, '0')).join('');
+    expect(deviceName === '794D', 'the first-boot device name is ' + deviceName);
+    expect(provide.map(hex).join() === [
+        '0b0007b200000002' + '0000',                       // access point
+        '0b000ab300000005' + '02' + utf8hex('794D'),          // SSID: the device's name
+        '0c0012b30000000d' + '03' + utf8hex('neoGraph794D'),  // password: neoGraph<name>
+    ].join(), 'providing WiFi sent ' + provide.map(hex));
+    expect(await page.evaluate(() => networks[0].ssid + ' ' + networks[0].password) === '794D neoGraph794D',
+        'providing WiFi shows ' + await page.evaluate(() => networks[0].ssid + ' ' + networks[0].password));
+    packets.push(...provide);
+    await page.locator('.netconn-buttons > div').nth(1).dispatchEvent('click');
     for (const [field, value] of [['name', 'Home'], ['ssid', 'MyWiFi'], ['password', 'secret12']]) {
         const row = page.locator('.editable', { has: page.locator(`text=${field === 'ssid' ? 'SSID' : field[0].toUpperCase() + field.slice(1)}:`) });
         await row.locator('svg').first().dispatchEvent('click');      // edit
@@ -889,9 +902,9 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
         await page.locator('.editable', { has: page.locator(`#input-0-${field}`) }).locator('svg').first().dispatchEvent('click');   // confirm
     }
     const updates = await sent(page);
-    expect(updates.length === 5, `expected 5 field updates, got ${updates.length}`);
-    expect(updates.filter(p => p[0] === 0x0B).length === 4 && updates.filter(p => p[0] === 0x0C).length === 1,
-        'field updates are not 4 config and 1 secret');
+    expect(updates.length === 4, `expected 4 field updates, got ${updates.length}`);
+    expect(updates.filter(p => p[0] === 0x0B).length === 3 && updates.filter(p => p[0] === 0x0C).length === 1,
+        'field updates are not 3 config and 1 secret');
     packets.push(...updates);
 
     // ── Addresses: joining, a fixed address and its gateway; as an access point,
@@ -919,6 +932,8 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
         '0b000ab300000005' + '05c0a80132',     // fixed address 192.168.1.50
         '0b000ab300000005' + '06c0a80101',     // gateway 192.168.1.1
         '0b0007b200000002' + '0000',           // access point
+        '0b000ab300000005' + '02' + utf8hex('794D'),          // SSID: the device's name
+        '0c0012b30000000d' + '03' + utf8hex('neoGraph794D'),
         '0b000ab300000005' + '040a000001',     // access point address 10.0.0.1
     ].join(), 'the address updates were ' + addresses.map(hex));
     packets.push(...addresses);
@@ -943,6 +958,48 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
         'the device option updates were ' + options.map(hex));
     expect(await page.locator('.device-option input').isChecked(), 'Send at once does not show on');
     packets.push(...options);
+
+    // polyverse: its settings show once the device says it is built in. Off, then on
+    // again (the options keep Send at once), then a sync period of 60 s, one too short
+    // (refused, nothing sent), and empty for polyverse's own.
+    expect(await page.locator('.device-period').count() === 0, 'polyverse settings show before the device mentions polyverse');
+    await page.evaluate(() => window.__ws.receive('polyverse unclaimed K7Q-4MX'));
+    expect((await page.locator('.device-polyverse').innerText()).includes('K7Q-4MX'), 'the claim code does not show');
+    for (const on of [false, true]) {
+        await page.evaluate((on) => {
+            const box = document.querySelectorAll('.device-option input')[1];
+            box.checked = on;
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+        }, on);
+    }
+    // The period is an editable field: the pencil opens it, the tick confirms. A value
+    // under DEV_SYNC_MIN_S keeps it open, marked, and sends nothing.
+    for (const value of ['60', '5', '']) {
+        const open = await page.evaluate((value) => {
+            const pencil = document.querySelector('.device-period svg');
+            if (pencil) pencil.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            return !!pencil;
+        }, value);
+        // A field left open (the refused 5) is typed into again.
+        await page.evaluate((value) => {
+            const input = document.querySelector('.device-period input');
+            input.value = value;
+            document.querySelectorAll('.device-period svg')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        }, value);
+        if (value === '5') {
+            expect(await page.locator('.device-period input[aria-invalid="true"]').count() === 1,
+                'a sync period of 5 s is not refused');
+        } else {
+            expect(open || value === '', 'the sync period has no edit icon');
+        }
+    }
+    expect((await page.locator('.device-period .value').innerText()).includes("polyverse's"),
+        'the sync period does not show polyverse\'s once emptied');
+    const pv = await sent(page);
+    expect(pv.map(hex).join() === ['0b0007b100000002' + '0303', '0b0007b100000002' + '0301',
+            '0b0008b100000003' + '04003c', '0b0008b100000003' + '040000'].join(),
+        'the polyverse setting updates were ' + pv.map(hex));
+    packets.push(...pv);
 
     // Saving the graph sends the networking messages back: with the updates in them.
     await page.locator('#graph .write svg').dispatchEvent('click');
@@ -2686,6 +2743,35 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
         "alert: That file can't be imported: message 1 is not hex bytes.",
         "alert: That file can't be imported: message 1 is not one whole message.",
         "alert: That file can't be imported: it has no nodes."].join('|'), 'bad graph files said ' + JSON.stringify(dialogs));
+    // ── The config's name: saved as the device's B1 field 05 with the networking,
+    // replacing the one before; in an export; and shown from a config the device sends ──
+    const configNamed = await page.evaluate(() => {
+        const devId = networks[0].devices[0].id;
+        const names = (pkt) => configMessages(Uint8Array.from(pkt).slice(PKT_HEADER_LEN))
+            .filter(m => m.type === MSG_DEVICE_FIELD && m.pay[0] === FIELD_DEVICE_CONFIG_NAME)
+            .map(m => m.id + ':' + new TextDecoder().decode(Uint8Array.from(m.pay.slice(1))));
+        setConfigName('Lights A');
+        saveGraph();
+        setConfigName('  Café lights ');
+        saveGraph();
+        const saved = Uint8Array.from(window.__sent.slice(-1)[0]);
+        const file = graphFile();
+        deviceConfig(saved.slice(PKT_HEADER_LEN));
+        const shown = configName();
+        const page = document.getElementById('settings').innerText;
+        setConfigName('');
+        saveGraph();
+        return { devId, first: names(window.__sent.slice(-3)[0]).join(), second: names(saved).join(),
+            cleared: names(window.__sent.slice(-1)[0]).length, file: file.name, shown, page,
+            graphSame: hexBytes(saved.slice(saved.length - graphBytes().length)) === hexBytes(graphBytes()) };
+    });
+    packets.push(...await sent(page));
+    expect(configNamed.first === configNamed.devId + ':Lights A' && configNamed.second === configNamed.devId + ':Café lights' && configNamed.cleared === 0,
+        'the config name was saved as ' + JSON.stringify(configNamed));
+    expect(configNamed.file === 'Café lights' && configNamed.shown === 'Café lights' && configNamed.graphSame
+        && /Config name:\s*Café lights/.test(configNamed.page),
+        'the config name in the export or from the device: ' + JSON.stringify(configNamed));
+
     expect(errors.length === 0, 'page errors: ' + errors.join('; '));
 
     await browser.close();

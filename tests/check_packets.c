@@ -429,7 +429,15 @@ static void check_update(const uint8_t *p, size_t len, bool secret) {
         n++;
         if (it.type == MSG_DEVICE_FIELD && it.len > 0 && it.pay[0] == FIELD_DEVICE_OPTIONS) {
             if (it.len != 2) fail("device options are not 1 byte; the device would ignore them");
-            else if (it.pay[1] & ~DEV_OPT_NODELAY) fail("device options have unknown bits");
+            else if (it.pay[1] & ~(DEV_OPT_NODELAY | DEV_OPT_NO_POLYVERSE)) fail("device options have unknown bits");
+        }
+        if (it.type == MSG_DEVICE_FIELD && it.len > 0 && it.pay[0] == FIELD_DEVICE_SYNC_PERIOD) {
+            uint16_t s = it.len == 3 ? (uint16_t)(it.pay[1] << 8 | it.pay[2]) : 0;
+            if (it.len != 3) fail("the sync period is not 2 bytes; the device would ignore it");
+            else if (s != 0 && s < DEV_SYNC_MIN_S) fail("the sync period is under DEV_SYNC_MIN_S");
+        }
+        if (it.type == MSG_DEVICE_FIELD && it.len > 0 && it.pay[0] == FIELD_DEVICE_CONFIG_NAME) {
+            if (it.len - 1 > CONFIG_NAME_MAX) fail("the config name is longer than CONFIG_NAME_MAX; the device would ignore it");
         }
         if (it.type != MSG_NETWORK_FIELD || it.len == 0) continue;
         uint8_t field = it.pay[0];

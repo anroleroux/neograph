@@ -56,6 +56,57 @@ input {
     box-shadow: none;
 }
 
+/* Checkboxes are small versions of the connection switch (network.js): a rounded
+   square, red with its knob on the left when off, green with it on the right when
+   on. Same colours as the switch's SVG. */
+input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    flex: none;
+    width: 1.3em;
+    height: 1.3em;
+    margin: 0;
+    border: 1.5px solid var(--clr-face);
+    border-radius: 0.32em;
+    background-color: #E7BFBF80;
+    cursor: inherit;
+    transition: background-color 0.15s ease;
+}
+
+/* The knob: about the switch's proportions, a tall rounded block. */
+input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    box-sizing: border-box;
+    top: 50%;
+    left: 8%;
+    width: 46%;
+    height: 76%;
+    border: 1.5px solid var(--clr-face);
+    border-radius: 0.2em;
+    background-color: #2d2f34C0;
+    transform: translateY(-50%);
+    transition: left 0.15s ease;
+}
+
+input[type="checkbox"]:checked {
+    background-color: #4CAF5080;
+}
+
+input[type="checkbox"]:checked::after {
+    left: 46%;
+}
+
+input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--clr-face);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    input[type="checkbox"], input[type="checkbox"]::after { transition: none; }
+}
+
 /* An editable field: label, value or input, and edit/confirm/cancel icons. */
 .editable {
     display: flex;

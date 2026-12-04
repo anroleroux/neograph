@@ -251,17 +251,76 @@ function graphBytes() {
     return output;
 }
 
+// ── The config's name ──
+// What the config is called: the device's FIELD_DEVICE_CONFIG_NAME, kept with its
+// networking, so a graph file (and polyverse) carries it but importing one doesn't
+// change the graph's messages. The Settings view shows it while no node is selected
+// (showGraphSettings). Save keeps it; polyverse files the device's configs, and their
+// versions, under it.
+let configNameText = '';
+
+function configName() {
+    return configNameText.trim();
+}
+
+function setConfigName(name) {
+    configNameText = typeof name === 'string' ? name.trim() : '';
+    if (!selected) showGraphSettings();
+}
+
+// The Settings view with no node selected: the graph's own settings. Embedded, the
+// page around it (polyverse) names the config, so there are none.
+function showGraphSettings() {
+    if (scope.hidden) return;       // a block's copy's parts, built out of sight
+    const settings = document.getElementById('settings');
+    if (!settings) return;
+    if (EMBED) { //offline
+        settings.innerHTML = '<h3>Settings</h3><p>No node selected</p>'; //offline
+        return; //offline
+    } //offline
+    settings.innerHTML = '<h3>Graph</h3><p class="hint">No node selected: these are the whole graph\'s. '
+        + 'Select a node for its own.</p>';
+    settings.appendChild(editableSetting('Config name', () => configName(), (text) => {
+        const name = text.trim();
+        if (new TextEncoder().encode(name).length > CONFIG_NAME_MAX) return false;
+        configNameText = name;
+    }, { maxlength: CONFIG_NAME_MAX, placeholder: 'Untitled', spellcheck: 'false', autocomplete: 'off' }));
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'Save keeps it on the device. polyverse keeps the device\'s configs, and their versions, under their names.';
+    settings.appendChild(note);
+}
+
+// The config name in a config's messages: the device's (element devId) field.
+function configNameIn(payload, devId) {
+    const m = configMessages(payload ?? new Uint8Array()).find(m =>
+        m.type === MSG_DEVICE_FIELD && m.id === devId && m.len > 0 && m.pay[0] === FIELD_DEVICE_CONFIG_NAME);
+    return m ? new TextDecoder().decode(Uint8Array.from(m.pay.slice(1))) : '';
+}
+
+const isConfigName = (m) => m.type === MSG_DEVICE_FIELD && m.len > 0 && m.pay[0] === FIELD_DEVICE_CONFIG_NAME;
+
 function saveGraph() {
+    if (EMBED) { embedSave(); return; } //offline
     if (!linked) return;
+    const name = new TextEncoder().encode(configName());
+    if (name.length > CONFIG_NAME_MAX) {
+        alert(`The config's name is too long: ${name.length} bytes, and at most ${CONFIG_NAME_MAX}.`);
+        return;
+    }
     const graph = graphBytes();
     buildCommandInterface();
 
-    // Keep the device's networking messages. Graph messages saved before are
-    // dropped: the current graph replaces them.
+    // Keep the device's networking messages, with the config's name as it is now.
+    // Graph messages saved before are dropped: the current graph replaces them.
     const output = [];
-    configMessages(gfig ?? new Uint8Array())
-        .filter(m => NETWORK_TYPES.includes(m.type))
+    const msgs = configMessages(gfig ?? new Uint8Array());
+    msgs.filter(m => NETWORK_TYPES.includes(m.type) && !isConfigName(m))
         .forEach(m => output.push(...m.bytes));
+    const devId = networks[0].devices[0].id;
+    if (name.length && msgs.some(m => m.type === MSG_DEVICE && m.id === devId))
+        output.push(MSG_DEVICE_FIELD, 0, (devId >> 8) & 0xFF, devId & 0xFF, 1 + name.length,
+            FIELD_DEVICE_CONFIG_NAME, ...name);
     output.push(...graph);
 
     const binary = Uint8Array.from(output);
@@ -279,6 +338,7 @@ function saveGraph() {
     console.log(wsConfigMsg) //debug
     socket.send(wsConfigMsg); //online
     offlineConfig = wsConfigMsg; //offline
+    gfig = binary;
 }
 
 // ── Export and import ──
@@ -297,6 +357,7 @@ function graphFile() {
     return {
         format: GRAPH_FILE_FORMAT,
         version: GRAPH_FILE_VERSION,
+        ...(configName() ? { name: configName() } : {}),
         saved: new Date().toISOString(),
         nodes: Object.values(mainElements()).map(e => ({ id: e.id, type: e.type, label: e.label })),
         messages: msgs.map(m => hexBytes(m.bytes)),
@@ -360,6 +421,8 @@ function importGraphText(text) {
         return false;
     clearSelection();
     restoreGraph(msgs);
+    const name = JSON.parse(text).name;    // a file without one keeps the config's
+    if (typeof name === 'string') setConfigName(name);
     return true;
 }
 
@@ -958,12 +1021,80 @@ function demoGraph() {
     new uiNeoPixel(100, 420);                   // n11: a 4 × 4 array on GPIO 16, a bar along its top row
     createEdge('n10', 'n11');                   // slider → NeoPixels
 }
-// The browser-only build starts on the demo graph, to try things on with no device.
+//offline-start
+// ── Embedded ──
+// The browser-only build, opened as …?embed in a frame, is polyverse's editor
+// (anroleroux/polyverse, "Editing a config"): it edits a graph file the page around
+// it hands over, and hands it back on Save. It talks only to that page, with
+// postMessage, and only on the same origin:
+//   in:  { type: 'neograph:load', file }   show file's graph (null: an empty one)
+//        { type: 'neograph:get' }          answer with neograph:save
+//   out: { type: 'neograph:ready' }        once, when it listens
+//        { type: 'neograph:save', file }   Save pressed, or the graph was asked for
+//        { type: 'neograph:error', message }  a file it can't show, or a graph too large
+// The Network view is the device's own and isn't in a graph file, so it only says so.
+const EMBED = new URLSearchParams(location.search).has('embed') && window.parent !== window;
+
+// A page opened from a file has no origin to check (only in tests and local builds).
+const EMBED_ORIGIN = location.protocol === 'file:' ? '*' : location.origin;
+
+function toParent(msg) {
+    parent.postMessage(msg, EMBED_ORIGIN);
+}
+
+// Hand the graph back, as a graph file, if a device can hold it.
+function embedSave() {
+    const size = PKT_HEADER_LEN + graphBytes().length;
+    if (size > PKT_CONFIG_MAX) {
+        const message = `The graph is too large to save: ${size} bytes, and a device holds at most `
+            + `${PKT_CONFIG_MAX}. Remove some nodes or shorten labels.`;
+        alert(message);
+        toParent({ type: 'neograph:error', message });
+        return;
+    }
+    buildCommandInterface();
+    toParent({ type: 'neograph:save', file: graphFile() });
+}
+
+// Show a graph file's graph; null shows an empty graph.
+function embedLoad(file) {
+    clearSelection();
+    if (!file) clearGraph();
+    else restoreGraph(parseGraphFile(JSON.stringify(file)));
+    setConfigName(file?.name);
+    buildCommandInterface();
+    toGraph();
+}
+
+if (EMBED) {
+    document.body.classList.add('embedded');
+    document.querySelector('#graph .write')?.setAttribute('title', 'Save the graph to polyverse');
+    window.addEventListener('message', (e) => {
+        if (e.source !== parent || (EMBED_ORIGIN !== '*' && e.origin !== location.origin)) return;
+        const msg = e.data || {};
+        if (msg.type === 'neograph:load') {
+            try {
+                embedLoad(msg.file);
+            } catch (err) {
+                embedLoad(null);
+                toParent({ type: 'neograph:error', message: `That config can't be shown: ${err.message}.` });
+            }
+        } else if (msg.type === 'neograph:get') {
+            embedSave();
+        }
+    });
+}
+//offline-end
+
+// The browser-only build starts on the demo graph, to try things on with no device
+// (embedded, on the graph it is handed).
 // A device's page starts on the Network view, with nothing to show until it is
 // connected: a device that has no graph saved then shows an empty one (see deviceConfig).
-demoGraph(); //offline
+if (!EMBED) demoGraph(); //offline
 toGraph(); //offline
 setLinked(linked);
+if (!selected) showGraphSettings();
+if (EMBED) toParent({ type: 'neograph:ready' }); //offline
 
 // A device's config has arrived: show its graph. A device with none saved (one just
 // flashed) shows an empty graph.
@@ -971,4 +1102,5 @@ function deviceConfig(payload) {
     gfig = payload;
     setLinked(true);
     unmarshalConfigs(gfig);
+    setConfigName(configNameIn(gfig, networks[0].devices[0].id));
 }

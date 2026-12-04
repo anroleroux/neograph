@@ -112,6 +112,8 @@ const FIELD_DEVICE_DID       = 0x00;
 const FIELD_DEVICE_NAME      = 0x01;
 const FIELD_DEVICE_NETWORK   = 0x02;
 const FIELD_DEVICE_OPTIONS   = 0x03;  // 1 byte, DEV_OPT_ bits; without it, 0
+const FIELD_DEVICE_SYNC_PERIOD = 0x04;  // 2 bytes: seconds between polyverse syncs; 0 or without it, polyverse's
+const FIELD_DEVICE_CONFIG_NAME = 0x05;  // UTF-8, up to CONFIG_NAME_MAX bytes: the name of the config it runs
 const FIELD_NETWORK_OPTIONS  = 0x00;
 const FIELD_NETWORK_NAME     = 0x01;
 const FIELD_NETWORK_SSID     = 0x02;
@@ -362,6 +364,19 @@ const NEOPIXEL_BAR_COLUMN    = 0x01;  // a bar up an array's column; across a ci
 // Device options (FIELD_DEVICE_OPTIONS) bit 0: 0 = TCP holds a small frame back while an
 // earlier one is unacknowledged (Nagle's algorithm), 1 = each frame is sent at once.
 const DEV_OPT_NODELAY        = 0x01;
+// Bit 1: 1 = polyverse off: the device doesn't register or sync. 0 (and without the field) = on.
+const DEV_OPT_NO_POLYVERSE   = 0x02;
+
+// The polyverse sync period a device takes (FIELD_DEVICE_SYNC_PERIOD), in seconds.
+const DEV_SYNC_MIN_S         = 10;
+const DEV_SYNC_MAX_S         = 65535;
+
+// The longest config name (FIELD_DEVICE_CONFIG_NAME), in bytes.
+const CONFIG_NAME_MAX        = 127;
+
+// The longest device name, network name, SSID or password, in bytes (the device keeps
+// each in 32 bytes, with its terminating NUL); a longer one is cut short.
+const NET_TEXT_MAX           = 31;
 
 // Network options (FIELD_NETWORK_OPTIONS) bit 0: 0 = start an access point, 1 = join a network.
 const NET_OPT_JOIN           = 0x01;

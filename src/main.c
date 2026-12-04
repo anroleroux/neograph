@@ -15,6 +15,7 @@
 #include "websockets.h"
 #include "config.h"
 #include "timesync.h"
+#include "polyverse.h"
 #include "hwman.h"
 #include "keyboard.h"
 #include "mouse.h"
@@ -27,6 +28,18 @@ static void send_to_clients(tcpserver *state, const char *text) {
     for (int i = 0; i < 10; i++) {
         if ((state->clients[i] != NULL) && (state->clients[i]->upgraded)) {
             send_websocket_message(state->clients[i], text);
+        }
+    }
+}
+
+// polyverse sent a config and the device runs it now: connected browsers get it, as
+// they do when they connect, so their graph is the device's.
+static tcpserver *server_state;
+
+static void send_config_to_clients(const uint8_t *packet, size_t len) {
+    for (int i = 0; i < 10; i++) {
+        if ((server_state->clients[i] != NULL) && (server_state->clients[i]->upgraded)) {
+            send_websocket_binary(server_state->clients[i], packet, len);
         }
     }
 }
@@ -72,6 +85,16 @@ static void report_signals(tcpserver *state) {
         send_to_clients(state, text);
     }
     reported_sync = sync;
+
+    // polyverse: "polyverse <status>", when it changes and with the refresh.
+    static char reported_pv[128];
+    const char *pv = polyverse_status();
+    if (refresh || fresh || strcmp(pv, reported_pv) != 0) {
+        char text[sizeof reported_pv + 12];
+        snprintf(text, sizeof text, "polyverse %s", pv);
+        send_to_clients(state, text);
+        snprintf(reported_pv, sizeof reported_pv, "%s", pv);
+    }
 }
 
 int main() {
@@ -115,6 +138,8 @@ int main() {
     }
     cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
     tcp_server_set_nodelay(state, stored_device_options() & DEV_OPT_NODELAY);
+    server_state = state;
+    polyverse_on_config = send_config_to_clients;
     
     printf("\n(core0) launching core1\n");
     multicore_launch_core1(core1_worker);
@@ -123,6 +148,9 @@ int main() {
     // config, but core 1 is not set up again (PROTOCOL.md, "Session").
     apply_stored_config();
     
+    // On the LAN by name, and registered with polyverse if it joined a network.
+    polyverse_start();
+
     if (!tcp_server_open(state)) {
         tcp_server_result(state, -1);
         return 1;
@@ -145,6 +173,7 @@ int main() {
         bool typing = keyboard_task();
         bool moving = mouse_task();
         timesync_task();
+        polyverse_task();
         cyw43_arch_wait_for_work_until(make_timeout_time_ms(typing || moving ? 1 : 10));
 
         // Each message from core 1 is a tag and a value (PROTOCOL.md, "Core 1 →

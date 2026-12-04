@@ -93,5 +93,11 @@ function receiveTelemetry(text) {
         uiClock.syncStatus = values[0] ?? null;
         const status = document.querySelector('#settings .clock-sync');
         if (status && selected instanceof uiClock) status.textContent = selected.syncText();
+    } else if (name === 'polyverse') {
+        // polyverse: "off", "offline", "connecting", "unclaimed <code>", "claimed <name>"
+        // or "error <why>", shown with the device in the Network view.
+        const device = networks[0].devices[0];
+        const status = values.join(' ');
+        if (device.polyverse !== status) device.polyverse = status;
     }
 }

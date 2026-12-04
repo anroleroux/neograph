@@ -10,6 +10,7 @@ flowchart LR
     C0 -- "Part 3: program in shared RAM,<br/>FIFO words" --- C1["Core 1<br/>runs the graph: GPIO, PWM,<br/>ADC, temperature"]
     C0 --- F[("Flash<br/>Part 2: config")]
     C0 -- "USB keyboard and mouse" --- PC["PC"]
+    C0 -- "HTTPS: register, sync" --- PV["polyverse<br/>(pv-device)"]
 ```
 
 | Part | What it covers | Code |
@@ -19,6 +20,7 @@ flowchart LR
 | [3. Core 0 ↔ core 1](#part-3-core-0--core-1) | The program core 1 runs, and the words between the two RP2350 cores | `src/program.c`, `src/hwman.c`, `src/main.c`, `src/config.c` |
 | [USB keyboards](#usb-keyboards) | Keystrokes typed to the PC the device is plugged into | `src/keyboard.c`, `src/usb_descriptors.c`, `ui/content/components/keyboard.js` |
 | [USB mice](#usb-mice) | A touch pad in the browser that moves the pointer of the PC the device is plugged into | `src/mouse.c`, `src/usb_descriptors.c`, `ui/content/components/mouse.js` |
+| [polyverse](#polyverse) | Registering with polyverse, where its owner claims it, backs its graph up and sends it new ones | `src/polyverse.c`, `src/polyverse/pv_proto.c` |
 
 ## Conventions
 
@@ -259,6 +261,7 @@ Core 0 sends the most recently connected client WebSocket text frames:
 | `uptime N` | Uptime in 1.2 s ticks (integer), from core 1's [uptime word](#core-1--core-0) |
 | `sig I O V` | The value V of output O of element `nI`: a [signal](#signals) of the program core 1 runs, in its unit (°C, volts, 0 to 1), up to 4 significant digits |
 | `clock S` | What internet time is doing for the device's [clock](#clocks): `off`, `offline`, `waiting` or `synced`. Sent while the config has a clock, each second and when it changes |
+| `polyverse S` | What the device is doing with [polyverse](#polyverse): `off`, `disabled`, `offline`, `connecting`, `unclaimed <code>`, `claimed <name>` or `error <why>` (the rest of the line). Sent each second and when it changes |
 
 - **Signals.** Every 100 ms core 0 reads the signals of the program core 1 runs, and
   sends a `sig` frame for each one whose value has changed; every second, and when
@@ -602,10 +605,10 @@ against the first-boot config below.
 0A 00 EC                                        # Config, 236 bytes
 # networking, kept from the device's config
 B0 00 00 00 09  00 BD FC EA C1 4E 1E 79 4D      # device 0: DID
-B1 00 00 00 05  01 4C 38 53 47                  # device 0: name "L8SG"
+B1 00 00 00 05  01 37 39 34 44                  # device 0: name "794D"
 B1 00 00 00 03  02 00 00                        # device 0: network 0
 B2 00 00 00 02  00 01                           # network 0: options = join
-B3 00 00 00 05  01 4C 38 53 47                  # network 0: name "L8SG"
+B3 00 00 00 05  01 37 39 34 44                  # network 0: name "794D"
 B3 00 00 00 04  02 4C 52 58                     # network 0: SSID "LRX"
 # the graph
 10 00 00 01 00                                  # button n1
@@ -732,6 +735,7 @@ shapes, and each block copy's parts. It doesn't hold the device's name or networ
 {
   "format": "neograph-graph",
   "version": 1,
+  "name": "Window lights",
   "saved": "2026-11-24T09:30:00.000Z",
   "nodes": [
     { "id": 1, "type": "lightsensor", "label": "Window" }
@@ -748,6 +752,7 @@ shapes, and each block copy's parts. It doesn't hold the device's name or networ
 |---|---|
 | `format` | `neograph-graph` |
 | `version` | `1`. A page reads files up to its own version, and refuses newer ones. |
+| `name` | The config's name (`FIELD_DEVICE_CONFIG_NAME`), if it has one. Import takes it; a file without one keeps the config's. Not part of the graph's messages. |
 | `saved` | When it was exported, ISO 8601 UTC. |
 | `nodes` | Each node of the main graph, its ID, type and label: for people reading the file. Import ignores it. |
 | `messages` | The graph's messages, one per string: the whole message, header included, as hex bytes, two digits each, separated by single spaces. |
@@ -2046,6 +2051,8 @@ Four element types describe devices and networks. The payload of each starts wit
 | | `01` name | `FIELD_DEVICE_NAME` | ASCII, up to 31 bytes | config |
 | | `02` network | `FIELD_DEVICE_NETWORK` | 2-byte network ID | config |
 | | `03` options | `FIELD_DEVICE_OPTIONS` | 1 byte, see below | config |
+| | `04` polyverse sync period | `FIELD_DEVICE_SYNC_PERIOD` | 2 bytes, seconds, most significant first; `0` = polyverse's (30 s) | config |
+| | `05` config name | `FIELD_DEVICE_CONFIG_NAME` | UTF-8, up to `CONFIG_NAME_MAX` (127) bytes | config |
 | `B2`/`B3` network | `00` options | `FIELD_NETWORK_OPTIONS` | 1 byte, see below | config |
 | | `01` name | `FIELD_NETWORK_NAME` | ASCII, up to 31 bytes | config |
 | | `02` SSID | `FIELD_NETWORK_SSID` | ASCII, up to 31 bytes | config |
@@ -2063,12 +2070,34 @@ frame is sent at once, in a packet and a TCP segment of its own (lwIP has
 can use up while a packet is lost; a frame that then can't be queued is dropped. The
 UI's switch for it is in the device's row of the Network view. Unlike the other
 networking fields the device takes it at once, on the open connections and new ones
-(`tcp_server_set_nodelay`), and again at boot and when a config is saved. Other bits
-are unused.
+(`tcp_server_set_nodelay`), and again at boot and when a config is saved.
+
+Device options, bit 1 (`DEV_OPT_NO_POLYVERSE`): `0` = the device talks to
+[polyverse](#polyverse), as it does without the field; `1` = it doesn't register or
+sync. With the sync period (`FIELD_DEVICE_SYNC_PERIOD`, `DEV_SYNC_MIN_S` 10 to
+`DEV_SYNC_MAX_S` 65535 s; a shorter one is taken as 10) it is set in the device's row of
+the Network view (the period as an editable field, like the other settings), shown while polyverse is built in, and the device takes both at
+once (`polyverse_settings`), at boot and when a config is saved. Other bits are unused.
+
+```hex example=polyverse-settings
+0B 00 08                                        # Update config field, 8 bytes
+B1 00 00 00 03  04 00 3C                        # device 0: sync with polyverse every 60 s
+```
+
+The **config name** (`05`) is what the config the device runs is called. The Settings
+view shows it while no node is selected (the graph's own settings, "Config name"),
+and the Graph view's Save writes it with the networking, replacing the one before (an empty box drops it). It travels with the graph
+in a [graph file](#graph-files)'s `name`, and polyverse files the device's configs, and
+their versions, under it (see [polyverse](#polyverse)). The device doesn't use it
+otherwise.
 
 Network options, bit 0 (`NET_OPT_JOIN`): `0` = start an access point (with a DHCP
 server) using the SSID and password; `1` = join an existing network. Other bits are
-unused.
+unused. When the UI switches a network from joining to providing WiFi, it also sets
+the SSID to the device's name and the password to `neoGraph<name>` (`provideWifi` in
+`ui/content/network.js`; "neoGraph794D" for a device named "794D"), which the user can
+change after. The UI shows that password until the page reloads. The device's names,
+SSID and password are kept to `NET_TEXT_MAX` (31) bytes; a longer one is cut short.
 
 #### Network addresses
 
@@ -2110,8 +2139,8 @@ included, at the end of flash:
 On boot, if the config region does not start with `0A`, the device writes a default
 config and default secrets:
 
-- **Device 0**, with the board's DID. Its name is 4 characters derived from the DID:
-  a letter, then three letters or digits.
+- **Device 0**, with the board's DID. Its name is the DID's last 4 hex digits, in
+  capitals (the same digits as its mDNS name, `neograph-xxxx`).
 - **Network 0**, with the same name, options = join, and SSID `LRX`.
 - **Secrets**: a `B3` password field for network 0 with a fixed 8-character password
   (`build_secrets` in `src/config.c`).
@@ -2119,10 +2148,10 @@ config and default secrets:
 ```hex example=default-config
 0A 00 3A                                        # Config, 58 bytes
 B0 00 00 00 09  00 BD FC EA C1 4E 1E 79 4D      # device 0: DID
-B1 00 00 00 05  01 4C 38 53 47                  # device 0: name "L8SG"
+B1 00 00 00 05  01 37 39 34 44                  # device 0: name "794D"
 B1 00 00 00 03  02 00 00                        # device 0: network 0
 B2 00 00 00 02  00 01                           # network 0: options = join
-B3 00 00 00 05  01 4C 38 53 47                  # network 0: name "L8SG"
+B3 00 00 00 05  01 37 39 34 44                  # network 0: name "794D"
 B3 00 00 00 04  02 4C 52 58                     # network 0: SSID "LRX"
 ```
 
@@ -2790,6 +2819,109 @@ while core 1 waited to send an LED tag, neither would take the other's words. So
 
 ---
 
+## polyverse
+
+[polyverse](https://anroleroux.co.za/polyverse/) is the web app where a user finds,
+claims, backs up and configures their neoGraph devices (the `anroleroux/polyverse`
+repository). A device that has joined a network (`NET_OPT_JOIN`) talks to its
+`pv-device` edge function over HTTPS (`src/polyverse.c`); one that is its own access
+point has no internet and doesn't. The JSON, the HTTP answer and graph files are built
+and read in `src/polyverse/pv_proto.c`, which `make test` tests on the host
+(`tests/test_pv_proto.c`).
+
+- **Built in** by `POLYVERSE_URL`, the Supabase project the function runs in, and
+  `POLYVERSE_ENV`, which polyverse: 0 staging, 1 production (Makefile variables;
+  `POLYVERSE_URL=` leaves polyverse out). Every request is a `POST` of JSON to
+  `<POLYVERSE_URL>/functions/v1/pv-device`, `Connection: close`, one at a time, from
+  core 0's main loop. It needs no key.
+- **TLS 1.2**, through lwIP's `altcp_tls` on mbedTLS. The server's certificate must
+  chain to one of the roots in `src/polyverse/pv_ca.h` (Let's Encrypt, Google Trust
+  Services, SSL.com: the authorities Cloudflare, in front of Supabase, uses;
+  `make ca-bundle` refreshes it) and name the host. The device has no calendar, so a
+  certificate's dates aren't checked.
+- **Who it is.** Every request carries `env`, `board_id` (the board's unique ID,
+  upper-case hex), `token`, `firmware` (`git describe` of the build), `lan_ip` (its
+  address on the network it joined), `hostname` and `device_name` (its own name,
+  `FIELD_DEVICE_NAME`, left out if it has none). polyverse shows that name in Add a
+  device and names the device by it when it is claimed without a name. A new name
+  goes out with the next request.
+- **Its token comes from the chip**, not from flash: SHA-256 of a fixed salt, the
+  RP2350's private 128-bit random ID (OTP rows `RANDID0`–`7`, set at the factory) and
+  its board ID, as 64 hex digits. It is the same on every boot whatever is flashed or
+  erased, so a claimed device rejoins by itself after a reflash or a wiped flash. The
+  random ID never leaves the chip; reading it takes code running on it, or a computer
+  it is plugged into in BOOTSEL mode, so knowing the token takes having had the device
+  in hand, as claiming does. pv-device keeps the token a device brings; one that
+  issues its own instead (`device_token`) is used until the next restart.
+- **On or off, and how often**, in the device's settings (`DEV_OPT_NO_POLYVERSE`,
+  `FIELD_DEVICE_SYNC_PERIOD`, see [Networking](#networking)). Off, it makes no
+  requests at all; a request in flight finishes.
+- **On the LAN by name.** At startup the device answers mDNS as
+  `neograph-xxxx.local`, the last four hex digits of its board ID, and announces an
+  `_http._tcp` service (as its own access point too). polyverse links to it.
+
+```mermaid
+sequenceDiagram
+    participant D as Device (core 0)
+    participant P as pv-device
+    D->>P: register {env, board_id, token?, …}
+    P-->>D: {device_token?, claimed, claim_code?, poll_seconds}
+    Note over D: keeps a new token in flash,<br/>shows the claim code
+    loop every poll_seconds (30)
+        D->>P: sync {…, sync_seconds, backup? {name?, …}, fresh?, applied_config_id?}
+        P-->>D: {claimed, name, claim_code?, config?: {id, data}, config_name?, backed_up}
+    end
+```
+
+1. **Register** at startup (or when turned on), with its token. While the device is
+   unclaimed it gets a claim code, good for an hour; it is printed on the serial
+   console and shown in the Network view (below). A claimed device just carries on.
+2. **Sync** every sync period: the device's own if it has one, otherwise
+   `poll_seconds` (30). It says the device is still there, its
+   address, and `sync_seconds`: that interval, so polyverse can show when to expect
+   the next sync. When pv-device issues a new claim code (the last one lapsed), the device
+   shows that.
+3. **Backup.** While the device is claimed, a sync carries its graph, `backup`, as a
+   [graph file](#graph-files) built from the stored config (its networking left out),
+   with the config's name (`name`), whenever the stored config differs from the last
+   one it sent since startup: the first sync after it is claimed or started, and the
+   first after a save. polyverse files it under its name among the device's configs:
+   a name it has gets a new **version** when the graph changed (and nothing when it
+   didn't), a new name a new config, and no name "Untitled". So saving on the device
+   versions the config it runs, and naming it anew in the Graph view starts another.
+4. **A config from polyverse.** A sync's `config` is a graph file the owner sent. The
+   device checks it as the Graph view's Import checks one (format, version, each
+   message whole hex, at least one node, `B0`–`B3` dropped), puts its messages after
+   its own networking messages, with the file's `name` as the config's name (none:
+   the device keeps its own), and if that fits `PKT_CONFIG_MAX`, stores and runs it as
+   if a browser had saved it (`apply_config`), and sends the new `0A` to every
+   connected browser, whose graph becomes it. The next sync, a second later, carries
+   `applied_config_id` to confirm it, and backs the new graph up. A config it can't
+   apply is logged and not tried again until restart; polyverse keeps showing it as
+   not yet on the device.
+5. **After an erase.** A device whose flash had no config at boot (erased, then
+   flashed again) writes its default config, which has no graph. While that is
+   so (`stored_config_fresh`: until a graph is saved or a config applied), a
+   sync carries `fresh: true` instead of a backup, and polyverse sends the config
+   the device ran before again (step 4). Its token comes from the chip, so it is
+   still claimed. polyverse never files a graph with no messages.
+6. **A rename in polyverse.** A sync's answer without a `config` carries
+   `config_name`, the name polyverse has for the config the device runs. If it isn't
+   the device's, the device takes it: it stores the config again with that name and
+   sends the `0A` to its browsers. Its next sync backs it up under the new name, where
+   polyverse finds it unchanged. A name longer than `CONFIG_NAME_MAX` is not taken.
+7. **Errors.** A sync answered 401 (the token isn't this device's) registers again. A
+   register answered 409 means the device is claimed with another token (one
+   pv-device issued before it took devices' own, or a different salt): its owner
+   removes it in polyverse, and the device tries again every 5 minutes. 429 waits a minute. Anything else, or no answer in 30 s, is retried after
+   15 s, doubling to 5 minutes.
+
+The Network view shows what the device says (`polyverse S` telemetry) under the device:
+nothing while polyverse is `off` (not built in), "off on this device" when `disabled`
+in its settings, "join a WiFi network to use it" when `offline`, the
+claim code while `unclaimed`, the name it was given once `claimed`, and the reason for
+an `error`.
+
 ## Known issues
 
 Current behaviour that is probably not intended. Each one is a candidate for its own fix.
@@ -2874,6 +3006,20 @@ Current behaviour that is probably not intended. Each one is a candidate for its
     home. An output driven by a control shows the control's state again once the
     control is operated. Core 0 sends the controls' signals (`sig`), but the UI
     doesn't use them yet.
+
+**polyverse**
+
+21. **Each sync is a new TLS connection.** The handshake runs on core 0, so every
+    30 s core 0 is busy for a moment: telemetry, the USB keyboard and mouse can pause
+    briefly. Core 1, and so the graph, runs on.
+22. **A config the device refuses stays "not yet on the device" in polyverse.** The
+    device has no way to tell pv-device why it didn't apply one (too large, not a
+    graph file); it says so on the serial console only.
+23. **Certificates' dates aren't checked**, as the device has no calendar until
+    internet time sets its clock.
+24. **A device's token never changes.** Whoever once had the device in hand can work
+    its token out, and so act as the device to polyverse after it changes hands:
+    send backups for it, and receive the configs its new owner sends it.
 
 ---
 

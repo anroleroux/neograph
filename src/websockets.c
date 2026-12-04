@@ -18,6 +18,7 @@
 #include "config.h"
 #include "config/config_iterator.h"
 #include "mouse.h"
+#include "polyverse.h"
 #include "networking/ws_frame.h"
 
 void compute_websocket_accept(const char *client_key, char *accept_key) {
@@ -214,11 +215,18 @@ static void handle_packet(tcpclient *clientstate, uint8_t *payload, size_t lengt
     if (*payload == PKT_CONFIG) {
         apply_config(payload,data_length+3);
         tcp_server_set_nodelay(clientstate->server, stored_device_options() & DEV_OPT_NODELAY);
+        polyverse_settings();
     } else if (*payload == PKT_UPDATE_CONFIG) {
         update_config(payload+3,data_length);
-        // The device's options take effect at once; the rest of networking at the next boot.
-        if (data_length > MSG_HEADER_LEN && payload[3] == MSG_DEVICE_FIELD && payload[3+MSG_HEADER_LEN] == FIELD_DEVICE_OPTIONS)
-            tcp_server_set_nodelay(clientstate->server, stored_device_options() & DEV_OPT_NODELAY);
+        // The device's options and polyverse sync period take effect at once; the rest of
+        // networking at the next boot.
+        if (data_length > MSG_HEADER_LEN && payload[3] == MSG_DEVICE_FIELD) {
+            uint8_t field = payload[3+MSG_HEADER_LEN];
+            if (field == FIELD_DEVICE_OPTIONS)
+                tcp_server_set_nodelay(clientstate->server, stored_device_options() & DEV_OPT_NODELAY);
+            if (field == FIELD_DEVICE_OPTIONS || field == FIELD_DEVICE_SYNC_PERIOD || field == FIELD_DEVICE_NAME)
+                polyverse_settings();
+        }
     } else if (*payload == PKT_UPDATE_SECRET) {
         update_secrets(payload+3,data_length);
     } else if (*payload == PKT_COMMAND) {

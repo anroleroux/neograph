@@ -24,6 +24,11 @@ function editableSetting(label, get, set, attrs = {}) {
         const value = document.createElement('span');
         value.className = 'value';
         value.textContent = get();
+        // Empty, it shows the input's placeholder, faded.
+        if (!value.textContent && attrs.placeholder) {
+            value.textContent = attrs.placeholder;
+            value.classList.add('placeholder');
+        }
         row.replaceChildren(labelSpan, value, settingIcon(ICON_EDIT, 'Edit', showInput));
     };
 
@@ -518,8 +523,7 @@ class uiComponents {
 
     clearSettings() {
         if (scope.hidden) return;       // a block's copy's parts, built out of sight
-        const settings = document.getElementById('settings');
-        settings.innerHTML = "<h3>Settings</h3><p>No node selected</p>";
+        showGraphSettings();
     }
 
     createSettings() {

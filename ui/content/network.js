@@ -3,6 +3,9 @@ let offlineConfig = null; //offline
 let offlineTelemetry = null; //offline
 let offlineConnect = null; //offline
 
+// The edit icon's path: a pencil.
+const PENCIL_PATH = "M15.4998 5.49994L18.3282 8.32837M3 20.9997L3.04745 20.6675C3.21536 19.4922 3.29932 18.9045 3.49029 18.3558C3.65975 17.8689 3.89124 17.4059 4.17906 16.9783C4.50341 16.4963 4.92319 16.0765 5.76274 15.237L17.4107 3.58896C18.1918 2.80791 19.4581 2.80791 20.2392 3.58896C21.0202 4.37001 21.0202 5.63634 20.2392 6.41739L8.37744 18.2791C7.61579 19.0408 7.23497 19.4216 6.8012 19.7244C6.41618 19.9932 6.00093 20.2159 5.56398 20.3879C5.07171 20.5817 4.54375 20.6882 3.48793 20.9012L3 20.9997Z";
+
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function networkingTemplate(state) {
@@ -53,7 +56,9 @@ function networkingTemplate(state) {
                         onchange="setDeviceOption(${nindex},${dindex},DEV_OPT_NODELAY,this.checked)" />
                     Send at once (Nagle off)
                 </label>
+                ${polyverseSettings(nindex,dindex,device)}
                 ${device.message ? `<p class="device-message" role="alert">${escapeHtml(device.message)}</p>` : ""}
+                ${polyverseLine(device.polyverse)}
             </div>
             <div class="device-connect ${device.state}" title="${SWITCH_TITLES[device.state]}" onclick="toggleWebSocket(${nindex},${dindex})">
                 <svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -66,13 +71,78 @@ function networkingTemplate(state) {
         </div>
     `;
     
+    // What the device says about polyverse, where its owner claims it, backs its graph
+    // up and sends it new ones. Nothing while it isn't built in or connected.
+    const POLYVERSE_URL = "https://anroleroux.co.za/polyverse/";
+    // Whether the device talks to polyverse, and how often: shown while polyverse is
+    // built into its firmware. Both take effect at once.
+    const polyverseSettings = (nindex,dindex,device) => {
+        if (!device.polyverse || device.polyverse === "off") return "";
+        const on = !(device.options & DEV_OPT_NO_POLYVERSE);
+        const disabled = device.state === "connected" ? "" : "disabled";
+        return `
+                <label class="device-option" title="Register with polyverse and sync with it: back the graph up, and take configs sent from there.">
+                    <input type="checkbox" ${on ? "checked" : ""} ${disabled}
+                        onchange="setDeviceOption(${nindex},${dindex},DEV_OPT_NO_POLYVERSE,!this.checked)" />
+                    Sync with polyverse
+                </label>
+                ${syncPeriodField(nindex,dindex,device,on && !disabled)}`;
+    };
+
+    // How often it syncs, an editable field as the network's are: seconds, or empty
+    // for polyverse's own 30 s. Editable while connected with polyverse on.
+    const syncPeriodField = (nindex,dindex,device,editable) => {
+        const ref = `networks[${nindex}].devices[${dindex}]`;
+        if (device._editing !== "syncPeriod") {
+            return `
+            <div class="editable device-period">
+                <span class="label">Sync every:</span>
+                <span class="value">${device.syncPeriod ? `${device.syncPeriod} s` : "30 s (polyverse's)"}</span>
+                ${editable ? `<svg onclick="${ref}._draft='${device.syncPeriod || ""}';${ref}._editing='syncPeriod'" viewBox="0 0 24 24" fill="none" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke="#BFCDE7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="${PENCIL_PATH}"/>
+                </svg>` : ""}
+            </div>
+            `;
+        }
+        return `
+            <div class="editable device-period">
+                <span class="label">Sync every:</span>
+                <input id="input-sync-${nindex}-${dindex}" value="${device._draft}" type="text" inputmode="numeric"
+                    placeholder="30 (polyverse's)" title="Seconds, ${DEV_SYNC_MIN_S} to ${DEV_SYNC_MAX_S}; empty for polyverse's 30 s" autofocus />
+                <svg onclick="setSyncPeriod(${nindex},${dindex})" viewBox="0 0 24 24" fill="none" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke="#BFCDE7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12.6111L8.92308 17.5L20 6.5"/>
+                </svg>
+                <svg onclick="${ref}._editing=''" viewBox="0 0 24 24" fill="none" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke="#BFCDE7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 6L18 18M18 6L6 18"/>
+                </svg>
+            </div>
+            `;
+    };
+
+    const polyverseLine = (status) => {
+        const [state, ...rest] = (status || "").split(" ");
+        const text = escapeHtml(rest.join(" "));
+        const link = `<a href="${POLYVERSE_URL}" target="_blank" rel="noopener">polyverse</a>`;
+        const line = {
+            offline: `${link}: join a WiFi network to use it.`,
+            connecting: `${link}: connecting…`,
+            unclaimed: text
+                ? `${link}: claim code <strong class="claim-code">${text}</strong>. Enter it under Add a device.`
+                : `${link}: not claimed yet.`,
+            claimed: `${link}: linked as <strong>${text}</strong>.`,
+            disabled: `${link}: off on this device.`,
+            error: `${link}: ${text}`,
+        }[state];
+        return line ? `<p class="device-polyverse">${line}</p>` : "";
+    };
+
     const networkElement = (nindex,network) => `
         <div class="network-box">
             <div class="network-attributes">
                 <div class="network-head">
                     <h3>Network</h3>
                     <div class="netconn-buttons">
-                        <div class="${network.options===0?"sel":"nosel"}" onclick="networks[${nindex}].options=networks[${nindex}].options&254;updateNetworkFields(PKT_UPDATE_CONFIG,MSG_NETWORK,${nindex},'options')">
+                        <div class="${network.options===0?"sel":"nosel"}" onclick="provideWifi(${nindex})">
                             <svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                 <path stroke="#BFCDE7C0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 15V9M7.41604 11.0005C7.14845 10.388 7 9.71159 7 9.00049C7 7.87466 7.37209 6.83574 8 6M16.584 11.0005C16.8516 10.388 17 9.71159 17 9.00049C17 7.87466 16.6279 6.83574 16 6M18.7083 3C20.1334 4.59227 21 6.69494 21 9C21 9.68739 20.9229 10.3568 20.777 11M5.29168 3C3.86656 4.59227 3 6.69494 3 9C3 9.68739 3.07706 10.3568 3.22302 11M6 18H6.01M9 18H9.01M12 18H12.01M18 15.0001C18.9319 15.0001 19.3978 15 19.7654 15.1522C20.2554 15.3552 20.6448 15.7446 20.8478 16.2346C21 16.6022 21 17.0681 21 18C21 18.9319 21 19.3978 20.8478 19.7654C20.6448 20.2554 20.2554 20.6448 19.7654 20.8478C19.3978 21 18.9319 21 18 21H6C5.06812 21 4.60218 21 4.23463 20.8478C3.74458 20.6448 3.35523 20.2554 3.15224 19.7654C3 19.3978 3 18.9319 3 18C3 17.0681 3 16.6022 3.15224 16.2346C3.35523 15.7446 3.74458 15.3552 4.23463 15.1522C4.59855 15.0015 5.05894 15 5.97256 15C9.98171 15 13.9909 15 18 15.0001Z"/>
                             </svg>
@@ -122,7 +192,11 @@ const networks = mount(document.getElementById("network"), [
                 options:0,              // DEV_OPT_ bits
                 ip:location.host,
                 state:"disconnected",   // "connecting", "connected"
-                message:""              // why the last connection failed or ended
+                message:"",             // why the last connection failed or ended
+                polyverse:"",           // what it says about polyverse ("polyverse <status>" telemetry)
+                syncPeriod:0,           // seconds between polyverse syncs; 0: polyverse's
+                _editing:"",            // "syncPeriod" while its field is being edited
+                _draft:""
             }
         ],
         fields:{options:FIELD_NETWORK_OPTIONS, name:FIELD_NETWORK_NAME, ssid:FIELD_NETWORK_SSID, password:FIELD_NETWORK_PASSWORD,
@@ -185,12 +259,63 @@ function updateNetworkFields(pt,type,netID,field) {
     if (pt === PKT_UPDATE_CONFIG && gfig) gfig = configSetField(gfig, data.slice(PKT_HEADER_LEN));
 }
 
+// The longest prefix of `text` that fits `max` bytes of UTF-8, not splitting a character.
+function fitBytes(text, max) {
+    const encoder = new TextEncoder();
+    let out = "";
+    for (const ch of text) {
+        if (encoder.encode(out + ch).length > max) break;
+        out += ch;
+    }
+    return out;
+}
+
+// Make a network provide WiFi (an access point) instead of joining one. Switching
+// from joining, it starts with the device's name as its SSID and neoGraph<name> as
+// its password, which the user can then change. The password is shown until the
+// page reloads, so it can be noted.
+function provideWifi(netID) {
+    const net = networks[netID];
+    const joining = net.options & NET_OPT_JOIN;
+    net.options = net.options & ~NET_OPT_JOIN & 0xFF;
+    updateNetworkFields(PKT_UPDATE_CONFIG, MSG_NETWORK, netID, 'options');
+    const name = net.devices[0]?.name;
+    if (!joining || !name || name === "unknown") return;
+    net.ssid = fitBytes(name, NET_TEXT_MAX);
+    updateNetworkFields(PKT_UPDATE_CONFIG, MSG_NETWORK_FIELD, netID, 'ssid');
+    net.password = fitBytes("neoGraph" + name, NET_TEXT_MAX);
+    updateNetworkFields(PKT_UPDATE_SECRET, MSG_NETWORK_FIELD, netID, 'password');
+}
+
 // Turn one of a device's options (DEV_OPT_) on or off. The device takes it at once.
 function setDeviceOption(netID, devID, option, on) {
     const device = networks[netID].devices[devID];
     device.options = on ? device.options | option : device.options & ~option;
     const data = new Uint8Array([PKT_UPDATE_CONFIG, 0, MSG_HEADER_LEN + 2,
         MSG_DEVICE_FIELD, 0, (device.id >> 8) & 0xFF, device.id & 0xFF, 2, FIELD_DEVICE_OPTIONS, device.options]);
+    console.log(data); //debug
+    socket.send(data); //online
+    if (gfig) gfig = configSetField(gfig, data.slice(PKT_HEADER_LEN));
+}
+
+// Confirm the edited sync period: whole seconds from DEV_SYNC_MIN_S, or empty for
+// polyverse's own period. A rejected one keeps the field open, outlined in red. The
+// device takes it at once.
+function setSyncPeriod(netID, devID) {
+    const device = networks[netID].devices[devID];
+    const input = document.getElementById(`input-sync-${netID}-${devID}`);
+    const text = input.value.trim();
+    const seconds = /^\d+$/.test(text) ? Number(text) : text === "" ? 0 : NaN;
+    if (text !== "" && !(seconds >= DEV_SYNC_MIN_S && seconds <= DEV_SYNC_MAX_S)) {
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        return;
+    }
+    device._editing = "";
+    device.syncPeriod = seconds;
+    const data = new Uint8Array([PKT_UPDATE_CONFIG, 0, MSG_HEADER_LEN + 3,
+        MSG_DEVICE_FIELD, 0, (device.id >> 8) & 0xFF, device.id & 0xFF, 3, FIELD_DEVICE_SYNC_PERIOD,
+        (seconds >> 8) & 0xFF, seconds & 0xFF]);
     console.log(data); //debug
     socket.send(data); //online
     if (gfig) gfig = configSetField(gfig, data.slice(PKT_HEADER_LEN));
@@ -240,6 +365,7 @@ function toggleWebSocket(n,d) {
                 0xB3, 0, 0, 0, 4, 2, 76, 82, 88,
             ]);
             networks[0].devices[0].did = data.slice(9,17);
+            receiveTelemetry("polyverse unclaimed K7Q-4MX");
             gfig = data.slice(3);
             unmarshalConfigs(gfig);
             // and signals, as telemetry: a chip temperature drifting around 30 °C, a
@@ -352,6 +478,7 @@ function unmarshalConfigs(binary) {
             const devId = device.id;
             networks[0].devices[0].id = devId;
             networks[0].devices[0].options = 0;     // not in the config: none
+            networks[0].devices[0].syncPeriod = 0;  // not in the config: polyverse's
 
             let iElm = 0;
             while (iElm < configs[MSG_DEVICE_FIELD].length) {
@@ -373,6 +500,10 @@ function unmarshalConfigs(binary) {
 
                     case FIELD_DEVICE_OPTIONS:
                         if (devParam.len === 2) networks[0].devices[0].options = devParam.pay[1];
+                        break;
+
+                    case FIELD_DEVICE_SYNC_PERIOD:
+                        if (devParam.len === 3) networks[0].devices[0].syncPeriod = devParam.pay[1] << 8 | devParam.pay[2];
                         break;
                 
                     default:
@@ -465,6 +596,7 @@ function connectWebSocket(device) {
         currentSocket = null;
         device.state = "disconnected";
         device.message = message;
+        device.polyverse = "";
         setLinked(false);       // its graph and controls go with it
     };
 

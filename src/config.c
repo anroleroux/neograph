@@ -181,28 +181,13 @@ void update_config(const uint8_t* new_buf, size_t new_len) {
     printf("done updating config\n");
 }
 
+// The default device name: the last 4 hex digits of the board ID, in capitals (the
+// same digits as its mDNS name, neograph-xxxx).
 void device_name(char out[5]) {
     pico_unique_board_id_t board_id;
     pico_get_unique_board_id(&board_id);
-
-    // Simple 32-bit hash from the device ID bytes
-    uint32_t hash = 0x811C9DC5; // FNV-1a offset basis
-    for (int i = 0; i < PICO_UNIQUE_BOARD_ID_SIZE_BYTES; i++) {
-        hash ^= board_id.id[i];
-        hash *= 0x01000193; // FNV-1a prime
-    }
-
-    out[0] = LETTERS[hash % 26];
-    hash /= 26;
-
-    // Convert hash to 4 base-36 characters
-    for (int i = 1; i < 4; i++) {
-        uint32_t index = hash % 36;
-        out[i] = ALPHABET[index];
-        hash /= 36;
-    }
-
-    out[4] = '\0';
+    const uint8_t *id = board_id.id + PICO_UNIQUE_BOARD_ID_SIZE_BYTES - 2;
+    snprintf(out, 5, "%02X%02X", id[0], id[1]);
 }
 
 size_t build_secrets(uint8_t *buf, const char name[5]) {
@@ -371,6 +356,14 @@ void unmarshal_controls(const uint8_t* data, size_t length) {
     program_commit();
 }
 
+// A name, SSID or password field's text into its 32-byte buffer: at most
+// NET_TEXT_MAX bytes, NUL-terminated.
+static void copy_text(char out[NET_TEXT_MAX + 1], const uint8_t *text, size_t len) {
+    if (len > NET_TEXT_MAX) len = NET_TEXT_MAX;
+    memcpy(out, text, len);
+    out[len] = '\0';
+}
+
 int unmarshal_network_config(
     uint8_t *data,
     size_t length, 
@@ -408,7 +401,7 @@ int unmarshal_network_config(
             uint8_t field_number = itr.pay[0];
             if (field_number == FIELD_DEVICE_NAME) {
                 // printf("match device name\n");
-                memcpy(out->device.name, itr.pay+1, itr.len-1);
+                copy_text(out->device.name, itr.pay+1, itr.len-1);
                 // printf("debug name:%s\n", out->device.name);
                 continue;
             }
@@ -421,6 +414,17 @@ int unmarshal_network_config(
 
             if (field_number == FIELD_DEVICE_OPTIONS && itr.len == 2) {
                 out->device.opts = itr.pay[1];
+                continue;
+            }
+
+            if (field_number == FIELD_DEVICE_SYNC_PERIOD && itr.len == 3) {
+                out->device.sync_period = itr.pay[1] << 8 | itr.pay[2];
+                continue;
+            }
+
+            if (field_number == FIELD_DEVICE_CONFIG_NAME && itr.len - 1 <= CONFIG_NAME_MAX) {
+                memcpy(out->device.config_name, itr.pay + 1, itr.len - 1);
+                out->device.config_name[itr.len - 1] = '\0';
                 continue;
             }
         }
@@ -453,14 +457,14 @@ int unmarshal_network_config(
 
             if (field_number == FIELD_NETWORK_NAME) {
                 // printf("match network name\n");
-                memcpy(out->network.name, itr.pay+1, itr.len-1);
+                copy_text(out->network.name, itr.pay+1, itr.len-1);
                 // printf("debug name:%s\n", out->network.name);
                 continue;
             }
 
             if (field_number == FIELD_NETWORK_SSID) {
                 // printf("match network ssid\n");
-                memcpy(out->network.ssid, itr.pay+1, itr.len-1);
+                copy_text(out->network.ssid, itr.pay+1, itr.len-1);
                 // printf("debug ssid:%s\n", out->network.ssid);
                 continue;
             }
@@ -483,7 +487,7 @@ int unmarshal_network_config(
 
             if (field_number == FIELD_NETWORK_PASSWORD) {
                 // printf("match network password\n");
-                memcpy(out->network.pass, itr.pay+1, itr.len-1);
+                copy_text(out->network.pass, itr.pay+1, itr.len-1);
                 // printf("debug pass:%s\n", out->network.pass);
                 continue;
             }
@@ -491,6 +495,15 @@ int unmarshal_network_config(
     }
 
     return 1;
+}
+
+// The config is the default one written at boot (the flash had none: a new board,
+// or one erased and flashed again), and no graph has been saved since. polyverse
+// then sends the device's config back (see polyverse.c).
+static bool config_fresh;
+
+bool stored_config_fresh(void) {
+    return config_fresh;
 }
 
 void retrieve_networking_config(network_setup *out) {
@@ -514,6 +527,7 @@ void retrieve_networking_config(network_setup *out) {
         size_t secrets_length = wrap_secrets(secrets, name);
         // printf("debug secrets_length %d\n",secrets_length);
         write_secrets(secrets, secrets_length);
+        config_fresh = true;
 
         // for (int i = 0; i < secrets_length; i++) {
         //     printf("%02X", secrets[i]);
@@ -557,21 +571,48 @@ void retrieve_networking_config(network_setup *out) {
     unmarshal_network_config(secrets_buffer+3,data_length,board_id.id,out);
 }
 
-uint8_t stored_device_options(void) {
+// This device's settings in the stored config; all 0 if none is stored.
+static device_config stored_device(void) {
     // Static: a config is up to PKT_CONFIG_MAX bytes, too big for core 0's stack.
     static uint8_t config[FLASH_SIZE];
+    network_setup setup;
+    memset(&setup, 0, sizeof setup);
     uint8_t header[3];
     read_config(header, 3);
     uint16_t data_length = stored_length(header, FLASH_SIZE);
-    if (data_length == 0) return 0;
+    if (data_length == 0) return setup.device;
     read_config(config, data_length + 3);
 
     pico_unique_board_id_t board_id;
     pico_get_unique_board_id(&board_id);
-    network_setup setup;
-    memset(&setup, 0, sizeof setup);
     unmarshal_network_config(config + 3, data_length, board_id.id, &setup);
-    return setup.device.opts;
+    return setup.device;
+}
+
+uint8_t stored_device_options(void) {
+    return stored_device().opts;
+}
+
+void stored_device_name(char out[32]) {
+    device_config d = stored_device();
+    memcpy(out, d.name, 31);
+    out[31] = '\0';
+}
+
+uint16_t stored_sync_period(void) {
+    return stored_device().sync_period;
+}
+
+void stored_config_name(char out[CONFIG_NAME_MAX + 1]) {
+    device_config d = stored_device();
+    memcpy(out, d.config_name, CONFIG_NAME_MAX + 1);
+    out[CONFIG_NAME_MAX] = '\0';
+}
+
+int stored_device_id(void) {
+    device_config d = stored_device();
+    static const uint8_t none[PICO_UNIQUE_BOARD_ID_SIZE_BYTES];
+    return memcmp(d.did, none, sizeof none) ? d.id : -1;
 }
 
 uint16_t retrieve_store(uint8_t* data_buffer) {
@@ -609,6 +650,7 @@ void apply_config(const uint8_t* data, size_t length) {
         return;
     }
     write_config(data,length);
+    config_fresh = false;
     printf("unmarshalling config\n");
     unmarshal_controls(data+3,length-3);
 }
