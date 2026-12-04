@@ -254,15 +254,41 @@ function graphBytes() {
 // ── The config's name ──
 // What the config is called: the device's FIELD_DEVICE_CONFIG_NAME, kept with its
 // networking, so a graph file (and polyverse) carries it but importing one doesn't
-// change the graph's messages. Save keeps it; polyverse files the device's configs,
-// and their versions, under it.
+// change the graph's messages. The Settings view shows it while no node is selected
+// (showGraphSettings). Save keeps it; polyverse files the device's configs, and their
+// versions, under it.
+let configNameText = '';
+
 function configName() {
-    return document.getElementById('config-name')?.value.trim() ?? '';
+    return configNameText.trim();
 }
 
 function setConfigName(name) {
-    const input = document.getElementById('config-name');
-    if (input) input.value = typeof name === 'string' ? name : '';
+    configNameText = typeof name === 'string' ? name.trim() : '';
+    if (!selected) showGraphSettings();
+}
+
+// The Settings view with no node selected: the graph's own settings. Embedded, the
+// page around it (polyverse) names the config, so there are none.
+function showGraphSettings() {
+    if (scope.hidden) return;       // a block's copy's parts, built out of sight
+    const settings = document.getElementById('settings');
+    if (!settings) return;
+    if (EMBED) { //offline
+        settings.innerHTML = '<h3>Settings</h3><p>No node selected</p>'; //offline
+        return; //offline
+    } //offline
+    settings.innerHTML = '<h3>Graph</h3><p class="hint">No node selected: these are the whole graph\'s. '
+        + 'Select a node for its own.</p>';
+    settings.appendChild(editableSetting('Config name', () => configName(), (text) => {
+        const name = text.trim();
+        if (new TextEncoder().encode(name).length > CONFIG_NAME_MAX) return false;
+        configNameText = name;
+    }, { maxlength: CONFIG_NAME_MAX, placeholder: 'Untitled', spellcheck: 'false', autocomplete: 'off' }));
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'Save keeps it on the device. polyverse keeps the device\'s configs, and their versions, under their names.';
+    settings.appendChild(note);
 }
 
 // The config name in a config's messages: the device's (element devId) field.
@@ -1067,6 +1093,7 @@ if (EMBED) {
 if (!EMBED) demoGraph(); //offline
 toGraph(); //offline
 setLinked(linked);
+if (!selected) showGraphSettings();
 if (EMBED) toParent({ type: 'neograph:ready' }); //offline
 
 // A device's config has arrived: show its graph. A device with none saved (one just

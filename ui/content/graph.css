@@ -188,52 +188,6 @@
     color: #BFCDE7;
 }
 
-/* The config's name, in the same place when no block is open. */
-#config-bar {
-    position: absolute;
-    bottom: var(--step-0);
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(22em, calc(100% - 2 * var(--step-0)));
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: var(--step--1);
-    padding: var(--step--2) var(--step-0);
-    border: 2px solid var(--clr-face);
-    border-radius: var(--step--1);
-    background-color: var(--clr-pane);
-    color: #BFCDE7;
-}
-
-#config-bar > span {
-    flex: none;
-    color: #BFCDE7A0;
-}
-
-#config-bar > input {
-    flex: 1;
-    min-width: 0;
-    font: inherit;
-    color: inherit;
-    padding: 0.1em 0.3em;
-    border-bottom: 1px solid #BFCDE760;
-}
-
-#config-bar > input:focus {
-    outline: none;
-    border-bottom-color: #BFCDE7;
-}
-
-#config-bar > input::placeholder {
-    color: #BFCDE760;
-}
-
-#graph:has(#block-bar:not([hidden])) #config-bar,
-.embedded #config-bar {
-    display: none;
-}
-
 #block-bar > .name {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -270,8 +224,7 @@
 /* With no device connected the graph is empty and takes nothing: its buttons go,
    and a note says why (see setLinked). */
 .no-device #graph > .buttons,
-.no-device #block-bar,
-.no-device #config-bar {
+.no-device #block-bar {
     display: none;
 }
 

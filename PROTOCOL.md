@@ -2084,9 +2084,9 @@ once (`polyverse_settings`), at boot and when a config is saved. Other bits are 
 B1 00 00 00 03  04 00 3C                        # device 0: sync with polyverse every 60 s
 ```
 
-The **config name** (`05`) is what the config the device runs is called. The Graph
-view shows it in a box at the bottom ("Config"), and Save writes it with the
-networking, replacing the one before (an empty box drops it). It travels with the graph
+The **config name** (`05`) is what the config the device runs is called. The Settings
+view shows it while no node is selected (the graph's own settings, "Config name"),
+and the Graph view's Save writes it with the networking, replacing the one before (an empty box drops it). It travels with the graph
 in a [graph file](#graph-files)'s `name`, and polyverse files the device's configs, and
 their versions, under it (see [polyverse](#polyverse)). The device doesn't use it
 otherwise.

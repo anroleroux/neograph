@@ -77,3 +77,14 @@
     font-size: 0.85em;
     opacity: 0.75;
 }
+
+/* Notes under a heading, such as the graph's settings' (showGraphSettings). */
+#settings .hint {
+    margin-bottom: var(--step-0);
+    font-size: 0.9em;
+    opacity: 0.7;
+}
+
+#settings .editable > .value.placeholder {
+    opacity: 0.5;
+}
