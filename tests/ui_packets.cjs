@@ -21,10 +21,10 @@ const DEVICE_ID = [0x0D, 0x00, 0x08, ...DID];
 const FIRST_BOOT_CONFIG = [
     0x0A, 0x00, 0x3A,
     0xB0, 0x00, 0x00, 0x00, 0x09, 0x00, ...DID,
-    0xB1, 0x00, 0x00, 0x00, 0x05, 0x01, 0x4C, 0x38, 0x53, 0x47,
+    0xB1, 0x00, 0x00, 0x00, 0x05, 0x01, 0x37, 0x39, 0x34, 0x44,
     0xB1, 0x00, 0x00, 0x00, 0x03, 0x02, 0x00, 0x00,
     0xB2, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01,
-    0xB3, 0x00, 0x00, 0x00, 0x05, 0x01, 0x4C, 0x38, 0x53, 0x47,
+    0xB3, 0x00, 0x00, 0x00, 0x05, 0x01, 0x37, 0x39, 0x34, 0x44,
     0xB3, 0x00, 0x00, 0x00, 0x04, 0x02, 0x4C, 0x52, 0x58,
 ];
 
@@ -878,10 +878,23 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
     const plotStates = await page.$$eval('#command .control-plot .state', ss => ss.map(s => s.textContent).join('|'));
     expect(plotStates.endsWith('|31.27 °C|1.65 V|0.749'), 'the plots show ' + plotStates);
 
-    // ── Network fields: both options, then name, SSID and password ──
-    for (const nth of [0, 1]) {
-        await page.locator('.netconn-buttons > div').nth(nth).dispatchEvent('click');
-    }
+    // ── Network fields: both options, then name, SSID and password. Providing WiFi
+    // after joining a network starts with the device's name as its SSID and
+    // neoGraph<name> as its password. ──
+    const deviceName = await page.evaluate(() => networks[0].devices[0].name);
+    await page.locator('.netconn-buttons > div').nth(0).dispatchEvent('click');
+    const provide = await sent(page);
+    const utf8hex = (s) => Array.from(new TextEncoder().encode(s)).map(b => b.toString(16).padStart(2, '0')).join('');
+    expect(deviceName === '794D', 'the first-boot device name is ' + deviceName);
+    expect(provide.map(hex).join() === [
+        '0b0007b200000002' + '0000',                       // access point
+        '0b000ab300000005' + '02' + utf8hex('794D'),          // SSID: the device's name
+        '0c0012b30000000d' + '03' + utf8hex('neoGraph794D'),  // password: neoGraph<name>
+    ].join(), 'providing WiFi sent ' + provide.map(hex));
+    expect(await page.evaluate(() => networks[0].ssid + ' ' + networks[0].password) === '794D neoGraph794D',
+        'providing WiFi shows ' + await page.evaluate(() => networks[0].ssid + ' ' + networks[0].password));
+    packets.push(...provide);
+    await page.locator('.netconn-buttons > div').nth(1).dispatchEvent('click');
     for (const [field, value] of [['name', 'Home'], ['ssid', 'MyWiFi'], ['password', 'secret12']]) {
         const row = page.locator('.editable', { has: page.locator(`text=${field === 'ssid' ? 'SSID' : field[0].toUpperCase() + field.slice(1)}:`) });
         await row.locator('svg').first().dispatchEvent('click');      // edit
@@ -889,9 +902,9 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
         await page.locator('.editable', { has: page.locator(`#input-0-${field}`) }).locator('svg').first().dispatchEvent('click');   // confirm
     }
     const updates = await sent(page);
-    expect(updates.length === 5, `expected 5 field updates, got ${updates.length}`);
-    expect(updates.filter(p => p[0] === 0x0B).length === 4 && updates.filter(p => p[0] === 0x0C).length === 1,
-        'field updates are not 4 config and 1 secret');
+    expect(updates.length === 4, `expected 4 field updates, got ${updates.length}`);
+    expect(updates.filter(p => p[0] === 0x0B).length === 3 && updates.filter(p => p[0] === 0x0C).length === 1,
+        'field updates are not 3 config and 1 secret');
     packets.push(...updates);
 
     // ── Addresses: joining, a fixed address and its gateway; as an access point,
@@ -919,6 +932,8 @@ const sent = (page) => page.evaluate(() => window.__sent.splice(0));
         '0b000ab300000005' + '05c0a80132',     // fixed address 192.168.1.50
         '0b000ab300000005' + '06c0a80101',     // gateway 192.168.1.1
         '0b0007b200000002' + '0000',           // access point
+        '0b000ab300000005' + '02' + utf8hex('794D'),          // SSID: the device's name
+        '0c0012b30000000d' + '03' + utf8hex('neoGraph794D'),
         '0b000ab300000005' + '040a000001',     // access point address 10.0.0.1
     ].join(), 'the address updates were ' + addresses.map(hex));
     packets.push(...addresses);

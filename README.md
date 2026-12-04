@@ -61,8 +61,9 @@ make build POLYVERSE_URL=      # no polyverse
 make flash
 ```
 
-3. Once flashing completes, the controller will reboot and start its WiFi access point, or join the network it is set to.  
-4. Connect to the WiFi network it creates, then open your browser and go to the displayed IP address (usually `192.168.4.1`).
+3. Once flashing completes, the controller reboots and joins the network it is set to. A new or erased board joins the default network built into `src/config.c`.
+4. Open `http://neograph-xxxx.local`, where `xxxx` is the board ID's last 4 hex digits (also the device's default name), or its IP address.
+5. To have it provide its own WiFi instead, pick the access point button in the Network view and restart it. Its network is then named after the device (for example `794D`), with the password `neoGraph794D`, and its address is `192.168.4.1` unless you set another.
 
 ---
 

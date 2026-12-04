@@ -181,28 +181,13 @@ void update_config(const uint8_t* new_buf, size_t new_len) {
     printf("done updating config\n");
 }
 
+// The default device name: the last 4 hex digits of the board ID, in capitals (the
+// same digits as its mDNS name, neograph-xxxx).
 void device_name(char out[5]) {
     pico_unique_board_id_t board_id;
     pico_get_unique_board_id(&board_id);
-
-    // Simple 32-bit hash from the device ID bytes
-    uint32_t hash = 0x811C9DC5; // FNV-1a offset basis
-    for (int i = 0; i < PICO_UNIQUE_BOARD_ID_SIZE_BYTES; i++) {
-        hash ^= board_id.id[i];
-        hash *= 0x01000193; // FNV-1a prime
-    }
-
-    out[0] = LETTERS[hash % 26];
-    hash /= 26;
-
-    // Convert hash to 4 base-36 characters
-    for (int i = 1; i < 4; i++) {
-        uint32_t index = hash % 36;
-        out[i] = ALPHABET[index];
-        hash /= 36;
-    }
-
-    out[4] = '\0';
+    const uint8_t *id = board_id.id + PICO_UNIQUE_BOARD_ID_SIZE_BYTES - 2;
+    snprintf(out, 5, "%02X%02X", id[0], id[1]);
 }
 
 size_t build_secrets(uint8_t *buf, const char name[5]) {
@@ -371,6 +356,14 @@ void unmarshal_controls(const uint8_t* data, size_t length) {
     program_commit();
 }
 
+// A name, SSID or password field's text into its 32-byte buffer: at most
+// NET_TEXT_MAX bytes, NUL-terminated.
+static void copy_text(char out[NET_TEXT_MAX + 1], const uint8_t *text, size_t len) {
+    if (len > NET_TEXT_MAX) len = NET_TEXT_MAX;
+    memcpy(out, text, len);
+    out[len] = '\0';
+}
+
 int unmarshal_network_config(
     uint8_t *data,
     size_t length, 
@@ -408,7 +401,7 @@ int unmarshal_network_config(
             uint8_t field_number = itr.pay[0];
             if (field_number == FIELD_DEVICE_NAME) {
                 // printf("match device name\n");
-                memcpy(out->device.name, itr.pay+1, itr.len-1);
+                copy_text(out->device.name, itr.pay+1, itr.len-1);
                 // printf("debug name:%s\n", out->device.name);
                 continue;
             }
@@ -464,14 +457,14 @@ int unmarshal_network_config(
 
             if (field_number == FIELD_NETWORK_NAME) {
                 // printf("match network name\n");
-                memcpy(out->network.name, itr.pay+1, itr.len-1);
+                copy_text(out->network.name, itr.pay+1, itr.len-1);
                 // printf("debug name:%s\n", out->network.name);
                 continue;
             }
 
             if (field_number == FIELD_NETWORK_SSID) {
                 // printf("match network ssid\n");
-                memcpy(out->network.ssid, itr.pay+1, itr.len-1);
+                copy_text(out->network.ssid, itr.pay+1, itr.len-1);
                 // printf("debug ssid:%s\n", out->network.ssid);
                 continue;
             }
@@ -494,7 +487,7 @@ int unmarshal_network_config(
 
             if (field_number == FIELD_NETWORK_PASSWORD) {
                 // printf("match network password\n");
-                memcpy(out->network.pass, itr.pay+1, itr.len-1);
+                copy_text(out->network.pass, itr.pay+1, itr.len-1);
                 // printf("debug pass:%s\n", out->network.pass);
                 continue;
             }

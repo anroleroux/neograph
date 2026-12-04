@@ -12,8 +12,6 @@
 
 _Static_assert(PKT_CONFIG_MAX == FLASH_SIZE, "the largest config packet is the flash config region");
 
-static const char ALPHABET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-static const char LETTERS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 typedef struct {
     uint16_t id;

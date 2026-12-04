@@ -142,7 +142,7 @@ function networkingTemplate(state) {
                 <div class="network-head">
                     <h3>Network</h3>
                     <div class="netconn-buttons">
-                        <div class="${network.options===0?"sel":"nosel"}" onclick="networks[${nindex}].options=networks[${nindex}].options&254;updateNetworkFields(PKT_UPDATE_CONFIG,MSG_NETWORK,${nindex},'options')">
+                        <div class="${network.options===0?"sel":"nosel"}" onclick="provideWifi(${nindex})">
                             <svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                 <path stroke="#BFCDE7C0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 15V9M7.41604 11.0005C7.14845 10.388 7 9.71159 7 9.00049C7 7.87466 7.37209 6.83574 8 6M16.584 11.0005C16.8516 10.388 17 9.71159 17 9.00049C17 7.87466 16.6279 6.83574 16 6M18.7083 3C20.1334 4.59227 21 6.69494 21 9C21 9.68739 20.9229 10.3568 20.777 11M5.29168 3C3.86656 4.59227 3 6.69494 3 9C3 9.68739 3.07706 10.3568 3.22302 11M6 18H6.01M9 18H9.01M12 18H12.01M18 15.0001C18.9319 15.0001 19.3978 15 19.7654 15.1522C20.2554 15.3552 20.6448 15.7446 20.8478 16.2346C21 16.6022 21 17.0681 21 18C21 18.9319 21 19.3978 20.8478 19.7654C20.6448 20.2554 20.2554 20.6448 19.7654 20.8478C19.3978 21 18.9319 21 18 21H6C5.06812 21 4.60218 21 4.23463 20.8478C3.74458 20.6448 3.35523 20.2554 3.15224 19.7654C3 19.3978 3 18.9319 3 18C3 17.0681 3 16.6022 3.15224 16.2346C3.35523 15.7446 3.74458 15.3552 4.23463 15.1522C4.59855 15.0015 5.05894 15 5.97256 15C9.98171 15 13.9909 15 18 15.0001Z"/>
                             </svg>
@@ -257,6 +257,34 @@ function updateNetworkFields(pt,type,netID,field) {
     // Keep the config in step with the device's, as saving the graph sends its
     // networking messages back: an old copy would undo this change.
     if (pt === PKT_UPDATE_CONFIG && gfig) gfig = configSetField(gfig, data.slice(PKT_HEADER_LEN));
+}
+
+// The longest prefix of `text` that fits `max` bytes of UTF-8, not splitting a character.
+function fitBytes(text, max) {
+    const encoder = new TextEncoder();
+    let out = "";
+    for (const ch of text) {
+        if (encoder.encode(out + ch).length > max) break;
+        out += ch;
+    }
+    return out;
+}
+
+// Make a network provide WiFi (an access point) instead of joining one. Switching
+// from joining, it starts with the device's name as its SSID and neoGraph<name> as
+// its password, which the user can then change. The password is shown until the
+// page reloads, so it can be noted.
+function provideWifi(netID) {
+    const net = networks[netID];
+    const joining = net.options & NET_OPT_JOIN;
+    net.options = net.options & ~NET_OPT_JOIN & 0xFF;
+    updateNetworkFields(PKT_UPDATE_CONFIG, MSG_NETWORK, netID, 'options');
+    const name = net.devices[0]?.name;
+    if (!joining || !name || name === "unknown") return;
+    net.ssid = fitBytes(name, NET_TEXT_MAX);
+    updateNetworkFields(PKT_UPDATE_CONFIG, MSG_NETWORK_FIELD, netID, 'ssid');
+    net.password = fitBytes("neoGraph" + name, NET_TEXT_MAX);
+    updateNetworkFields(PKT_UPDATE_SECRET, MSG_NETWORK_FIELD, netID, 'password');
 }
 
 // Turn one of a device's options (DEV_OPT_) on or off. The device takes it at once.

@@ -152,6 +152,10 @@
 /* The longest config name (FIELD_DEVICE_CONFIG_NAME), in bytes. */
 #define CONFIG_NAME_MAX         127
 
+/* The longest device name, network name, SSID or password, in bytes (the device keeps
+   each in 32 bytes, with its terminating NUL); a longer one is cut short. */
+#define NET_TEXT_MAX            31
+
 /* Network options (FIELD_NETWORK_OPTIONS) bit 0: 0 = start an access point, 1 = join a network. */
 #define NET_OPT_JOIN            0x01
 

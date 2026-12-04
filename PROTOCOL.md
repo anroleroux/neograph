@@ -605,10 +605,10 @@ against the first-boot config below.
 0A 00 EC                                        # Config, 236 bytes
 # networking, kept from the device's config
 B0 00 00 00 09  00 BD FC EA C1 4E 1E 79 4D      # device 0: DID
-B1 00 00 00 05  01 4C 38 53 47                  # device 0: name "L8SG"
+B1 00 00 00 05  01 37 39 34 44                  # device 0: name "794D"
 B1 00 00 00 03  02 00 00                        # device 0: network 0
 B2 00 00 00 02  00 01                           # network 0: options = join
-B3 00 00 00 05  01 4C 38 53 47                  # network 0: name "L8SG"
+B3 00 00 00 05  01 37 39 34 44                  # network 0: name "794D"
 B3 00 00 00 04  02 4C 52 58                     # network 0: SSID "LRX"
 # the graph
 10 00 00 01 00                                  # button n1
@@ -2093,7 +2093,11 @@ otherwise.
 
 Network options, bit 0 (`NET_OPT_JOIN`): `0` = start an access point (with a DHCP
 server) using the SSID and password; `1` = join an existing network. Other bits are
-unused.
+unused. When the UI switches a network from joining to providing WiFi, it also sets
+the SSID to the device's name and the password to `neoGraph<name>` (`provideWifi` in
+`ui/content/network.js`; "neoGraph794D" for a device named "794D"), which the user can
+change after. The UI shows that password until the page reloads. The device's names,
+SSID and password are kept to `NET_TEXT_MAX` (31) bytes; a longer one is cut short.
 
 #### Network addresses
 
@@ -2135,8 +2139,8 @@ included, at the end of flash:
 On boot, if the config region does not start with `0A`, the device writes a default
 config and default secrets:
 
-- **Device 0**, with the board's DID. Its name is 4 characters derived from the DID:
-  a letter, then three letters or digits.
+- **Device 0**, with the board's DID. Its name is the DID's last 4 hex digits, in
+  capitals (the same digits as its mDNS name, `neograph-xxxx`).
 - **Network 0**, with the same name, options = join, and SSID `LRX`.
 - **Secrets**: a `B3` password field for network 0 with a fixed 8-character password
   (`build_secrets` in `src/config.c`).
@@ -2144,10 +2148,10 @@ config and default secrets:
 ```hex example=default-config
 0A 00 3A                                        # Config, 58 bytes
 B0 00 00 00 09  00 BD FC EA C1 4E 1E 79 4D      # device 0: DID
-B1 00 00 00 05  01 4C 38 53 47                  # device 0: name "L8SG"
+B1 00 00 00 05  01 37 39 34 44                  # device 0: name "794D"
 B1 00 00 00 03  02 00 00                        # device 0: network 0
 B2 00 00 00 02  00 01                           # network 0: options = join
-B3 00 00 00 05  01 4C 38 53 47                  # network 0: name "L8SG"
+B3 00 00 00 05  01 37 39 34 44                  # network 0: name "794D"
 B3 00 00 00 04  02 4C 52 58                     # network 0: SSID "LRX"
 ```
 
