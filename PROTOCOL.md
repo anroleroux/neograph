@@ -2864,7 +2864,7 @@ sequenceDiagram
     P-->>D: {device_token?, claimed, claim_code?, poll_seconds}
     Note over D: keeps a new token in flash,<br/>shows the claim code
     loop every poll_seconds (30)
-        D->>P: sync {…, sync_seconds, backup? {name?, …}, applied_config_id?}
+        D->>P: sync {…, sync_seconds, backup? {name?, …}, fresh?, applied_config_id?}
         P-->>D: {claimed, name, claim_code?, config?: {id, data}, config_name?, backed_up}
     end
 ```
@@ -2895,12 +2895,18 @@ sequenceDiagram
    `applied_config_id` to confirm it, and backs the new graph up. A config it can't
    apply is logged and not tried again until restart; polyverse keeps showing it as
    not yet on the device.
-5. **A rename in polyverse.** A sync's answer without a `config` carries
+5. **After an erase.** A device whose flash had no config at boot (erased, then
+   flashed again) writes its default config, which has no graph. While that is
+   so (`stored_config_fresh`: until a graph is saved or a config applied), a
+   sync carries `fresh: true` instead of a backup, and polyverse sends the config
+   the device ran before again (step 4). Its token comes from the chip, so it is
+   still claimed. polyverse never files a graph with no messages.
+6. **A rename in polyverse.** A sync's answer without a `config` carries
    `config_name`, the name polyverse has for the config the device runs. If it isn't
    the device's, the device takes it: it stores the config again with that name and
    sends the `0A` to its browsers. Its next sync backs it up under the new name, where
    polyverse finds it unchanged. A name longer than `CONFIG_NAME_MAX` is not taken.
-6. **Errors.** A sync answered 401 (the token isn't this device's) registers again. A
+7. **Errors.** A sync answered 401 (the token isn't this device's) registers again. A
    register answered 409 means the device is claimed with another token (one
    pv-device issued before it took devices' own, or a different salt): its owner
    removes it in polyverse, and the device tries again every 5 minutes. 429 waits a minute. Anything else, or no answer in 30 s, is retried after

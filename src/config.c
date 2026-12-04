@@ -504,6 +504,15 @@ int unmarshal_network_config(
     return 1;
 }
 
+// The config is the default one written at boot (the flash had none: a new board,
+// or one erased and flashed again), and no graph has been saved since. polyverse
+// then sends the device's config back (see polyverse.c).
+static bool config_fresh;
+
+bool stored_config_fresh(void) {
+    return config_fresh;
+}
+
 void retrieve_networking_config(network_setup *out) {
     printf("reading networking config from rom\n");
     // uint32_t ints = save_and_disable_interrupts();
@@ -525,6 +534,7 @@ void retrieve_networking_config(network_setup *out) {
         size_t secrets_length = wrap_secrets(secrets, name);
         // printf("debug secrets_length %d\n",secrets_length);
         write_secrets(secrets, secrets_length);
+        config_fresh = true;
 
         // for (int i = 0; i < secrets_length; i++) {
         //     printf("%02X", secrets[i]);
@@ -647,6 +657,7 @@ void apply_config(const uint8_t* data, size_t length) {
         return;
     }
     write_config(data,length);
+    config_fresh = false;
     printf("unmarshalling config\n");
     unmarshal_controls(data+3,length-3);
 }

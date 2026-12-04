@@ -253,7 +253,11 @@ static void build_body(pv_action action) {
     sending_hash = 0;
     applied_sent = false;
     if (action == SYNC) {
-        if (claimed) {
+        if (claimed && stored_config_fresh()) {
+            // Its flash had no config (erased and flashed again): it has no graph to
+            // send, and asks for the config polyverse says it runs.
+            pv_puts(&o, ",\"fresh\":true");
+        } else if (claimed) {
             static uint8_t config[FLASH_SIZE];
             uint16_t len = retrieve_store(config);
             uint32_t h = len ? fnv1a(config + PKT_HEADER_LEN, len) : 0;

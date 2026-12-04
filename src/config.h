@@ -53,6 +53,9 @@ void stored_device_name(char out[32]);
 uint16_t stored_sync_period(void);
 // The stored config's name (FIELD_DEVICE_CONFIG_NAME), NUL-terminated; "" if none.
 void stored_config_name(char out[CONFIG_NAME_MAX + 1]);
+// True while the config is the default one written at boot (the flash had none) and
+// no graph has been saved since.
+bool stored_config_fresh(void);
 // This device's element ID in the stored config (its B0); -1 if none is stored.
 int stored_device_id(void);
 // Read the stored config packet into data_buffer (FLASH_SIZE bytes) and return
